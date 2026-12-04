@@ -13,7 +13,7 @@ Plan: `PLANS.md` (Build 219 section). Protocol: `AGENTS.md` (ADP).
 | 219-C stage 0 (rename-redirect test) | **Prepared, not run** (`a75feb23`). Waiting for the owner's approval to create, then later delete, the disposable repository. |
 | 219-C stage 2 (production rename) | **Not in Build 219**, as planned. |
 | 219-D Infrastructure readiness | **Complete, read-only** (`4d4289fb`). No machine changed. |
-| 219-E Stabilization and RC preparation | **Local work complete.** Version 219, release notes, known limitations and docs (`7147981a`); gate passed (below). Signed RC1 built (run 46831189524, `5f10940e`), installed and accepted on the owner's PC: **RC1 blocked** by three Build 219 wording defects (below), fixed. Signed RC2 built (run 46956543926, `3de72fe4`) and installed: **RC2 blocked** by one Blueprint editor defect (below), fixed in `bfa655bf`; the Docker totals fix `ab2cf7bf` was added at the owner's request. Signed RC3 built (run 47035289542, `ab2cf7bf`) and installed: **RC3 blocked** by Blueprint editor defects (below), fixed in `7db5ceab` and validated. Signed RC4 built (run 47047711112, `982617f4`), verified and installed: **RC4 blocked** by Blueprint defects (below), fixed in `09760c7d`, `1430e37c` and `273ee4ec`, and validated. Signed RC5 built (run 47264767959, `c9b320fd`) verified and installed: **RC5 blocked** by defects older than Build 219 in how the Local Agent is stopped, restored and shown (below), fixed in `681ce280` and `15f4306f` and validated. Signed RC6 built (run 47318827275, `2cd6e7d6`) verified and installed: **RC6 blocked** by what Agent Control, the Blueprint review, Home and Sharing said (below), fixed in `e0bd3ac5` and `fe08ca34` and validated. Signed RC7 built (run 47389353046, `a1604722`) and verified and installed: **RC7 blocked** by what Agent Control, Home, Sharing and My Servers showed (below), fixed in `a2af6870` and validated. RC8 needs approval to push and build. |
+| 219-E Stabilization and RC preparation | **Local work complete.** Version 219, release notes, known limitations and docs (`7147981a`); gate passed (below). Signed RC1 built (run 46831189524, `5f10940e`), installed and accepted on the owner's PC: **RC1 blocked** by three Build 219 wording defects (below), fixed. Signed RC2 built (run 46956543926, `3de72fe4`) and installed: **RC2 blocked** by one Blueprint editor defect (below), fixed in `bfa655bf`; the Docker totals fix `ab2cf7bf` was added at the owner's request. Signed RC3 built (run 47035289542, `ab2cf7bf`) and installed: **RC3 blocked** by Blueprint editor defects (below), fixed in `7db5ceab` and validated. Signed RC4 built (run 47047711112, `982617f4`), verified and installed: **RC4 blocked** by Blueprint defects (below), fixed in `09760c7d`, `1430e37c` and `273ee4ec`, and validated. Signed RC5 built (run 47264767959, `c9b320fd`) verified and installed: **RC5 blocked** by defects older than Build 219 in how the Local Agent is stopped, restored and shown (below), fixed in `681ce280` and `15f4306f` and validated. Signed RC6 built (run 47318827275, `2cd6e7d6`) verified and installed: **RC6 blocked** by what Agent Control, the Blueprint review, Home and Sharing said (below), fixed in `e0bd3ac5` and `fe08ca34` and validated. Signed RC7 built (run 47389353046, `a1604722`) and verified and installed: **RC7 blocked** by what Agent Control, Home, Sharing and My Servers showed (below), fixed in `a2af6870` and validated. Signed RC8 built (run 47418940466, `668b5385`) and verified; waiting for "confirmed" to install it. |
 
 ## Repository
 
@@ -940,6 +940,40 @@ container, and Activity repeats "Anxlab health degraded".
 - `build215-ui-qa` (not part of either gate) was not run: it needs a Docker test container,
   and Docker wasn't running on this PC.
 - Setup was not changed, so its own checks were not repeated beyond those in the gates.
+
+## RC8 (signed): run 47418940466, commit `668b5385`
+
+The owner approved the push and RC8 on 2026-12-04. `dev` was fast-forwarded
+`a1604722..668b5385` (3 commits: the RC7 record, the RC7 fixes, docs) and built by
+`windows-release.yml` (workflow_dispatch; publish skipped, nothing released). All jobs
+green: static validation, RC validation (454/454 on Linux), Windows (signed), Linux.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `AnxOS-Control-Center-Setup-2.0-build219.exe` (441,670,992 bytes) | `e200d489ee04d806b77346819f7a35bdc89b132f2e1799fdcc486a1015430819` |
+| `AnxOS-Control-Center-2.0-build219-portable.exe` (439,922,920 bytes) | `1a3c0e04ab66a39446a1029e5e7255286afb6e43762aa1e6655091873f7e0d62` |
+| `AnxOS-Control-Center-2.0-build219.deb` | `cb89b55e722fc1b87426267c96447e56e01f91602a65a406063c9e1bfb0959f8` |
+| `AnxOS-Control-Center-2.0-build219.AppImage` | `fb5f862c93b9c7991d39b43371f90874c296d350b3e27f9da945910d02de154a` |
+| `AnxOS-Agent-2.0-build219.deb` | `03e5000fa287e1b0679c891e471c2f63b2d259098caa2d1f4b6556cc194d80bc` |
+| `latest.yml` | `3a980d760460a1fa42cb717b7ac59a577055c8e4299963db3bde5b03b8944758` |
+
+- Setup and portable: Authenticode Valid, timestamped, `CN=Anjo ROSIMO, O=Anjo ROSIMO`,
+  issuer Microsoft ID Verified CS AOC CA 04 (as RC7). The chain builds with an online
+  revocation check.
+- Setup is 520 bytes larger than RC7's. `latest.yml` matches Setup's SHA-512 and size;
+  `latest-linux.yml` matches the AppImage and `.deb`. The Agent's `.sha256` file matches
+  the package.
+- Agent package against RC7's: only `agent-release.json`, `agentControlService.js`,
+  `publicAccessProviderService.js` and `publicAccessProviderDetection.js` differ. Against
+  published Build 218: maintainer scripts, unit, sudoers rule, `agent.env.example`, launcher
+  and Node runtime are byte-identical; `update-helper` changed (the dual-name change,
+  `c52486e6`); nothing removed; no CR byte in any text file. `agent-release.json` reports
+  `2.0-build219` from `668b5385`, clean tree. `verify-packaged-app.js` found no unresolved
+  require in the desktop `.deb`.
+- Downloaded to `%LOCALAPPDATA%\AnxHost-RC\build219-rc8-run47418940466`.
+
+Acceptance should also cover every RC7 finding on the real app, against the owner's Build 218
+Agent where the finding depended on it (the tunnel count).
 
 ## Deferred, honestly
 
