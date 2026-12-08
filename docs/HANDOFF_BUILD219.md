@@ -13,7 +13,7 @@ Plan: `PLANS.md` (Build 219 section). Protocol: `AGENTS.md` (ADP).
 | 219-C stage 0 (rename-redirect test) | **Prepared, not run** (`a75feb23`). Waiting for the owner's approval to create, then later delete, the disposable repository. |
 | 219-C stage 2 (production rename) | **Not in Build 219**, as planned. |
 | 219-D Infrastructure readiness | **Complete, read-only** (`4d4289fb`). No machine changed. |
-| 219-E Stabilization and RC preparation | **Local work complete.** Version 219, release notes, known limitations and docs (`7147981a`); gate passed (below). Signed RC1 built (run 46831189524, `5f10940e`), installed and accepted on the owner's PC: **RC1 blocked** by three Build 219 wording defects (below), fixed. Signed RC2 built (run 46956543926, `3de72fe4`) and installed: **RC2 blocked** by one Blueprint editor defect (below), fixed in `bfa655bf`; the Docker totals fix `ab2cf7bf` was added at the owner's request. Signed RC3 built (run 47035289542, `ab2cf7bf`) and installed: **RC3 blocked** by Blueprint editor defects (below), fixed in `7db5ceab` and validated. Signed RC4 built (run 47047711112, `982617f4`), verified and installed: **RC4 blocked** by Blueprint defects (below), fixed in `09760c7d`, `1430e37c` and `273ee4ec`, and validated. Signed RC5 built (run 47264767959, `c9b320fd`) verified and installed: **RC5 blocked** by defects older than Build 219 in how the Local Agent is stopped, restored and shown (below), fixed in `681ce280` and `15f4306f` and validated. Signed RC6 built (run 47318827275, `2cd6e7d6`) verified and installed: **RC6 blocked** by what Agent Control, the Blueprint review, Home and Sharing said (below), fixed in `e0bd3ac5` and `fe08ca34` and validated. Signed RC7 built (run 47389353046, `a1604722`) and verified and installed: **RC7 blocked** by what Agent Control, Home, Sharing and My Servers showed (below), fixed in `a2af6870` and validated. Signed RC8 built (run 47418940466, `668b5385`) verified and installed: **RC8 blocked** by Home's Agent tile (below), fixed in `bec054f4` and validated. RC9 needs approval to push and build. |
+| 219-E Stabilization and RC preparation | **Local work complete.** Version 219, release notes, known limitations and docs (`7147981a`); gate passed (below). Signed RC1 built (run 46831189524, `5f10940e`), installed and accepted on the owner's PC: **RC1 blocked** by three Build 219 wording defects (below), fixed. Signed RC2 built (run 46956543926, `3de72fe4`) and installed: **RC2 blocked** by one Blueprint editor defect (below), fixed in `bfa655bf`; the Docker totals fix `ab2cf7bf` was added at the owner's request. Signed RC3 built (run 47035289542, `ab2cf7bf`) and installed: **RC3 blocked** by Blueprint editor defects (below), fixed in `7db5ceab` and validated. Signed RC4 built (run 47047711112, `982617f4`), verified and installed: **RC4 blocked** by Blueprint defects (below), fixed in `09760c7d`, `1430e37c` and `273ee4ec`, and validated. Signed RC5 built (run 47264767959, `c9b320fd`) verified and installed: **RC5 blocked** by defects older than Build 219 in how the Local Agent is stopped, restored and shown (below), fixed in `681ce280` and `15f4306f` and validated. Signed RC6 built (run 47318827275, `2cd6e7d6`) verified and installed: **RC6 blocked** by what Agent Control, the Blueprint review, Home and Sharing said (below), fixed in `e0bd3ac5` and `fe08ca34` and validated. Signed RC7 built (run 47389353046, `a1604722`) and verified and installed: **RC7 blocked** by what Agent Control, Home, Sharing and My Servers showed (below), fixed in `a2af6870` and validated. Signed RC8 built (run 47418940466, `668b5385`) verified and installed: **RC8 blocked** by Home's Agent tile (below), fixed in `bec054f4` and validated. Signed RC9 built (run 48144910181, `f992e530`) and verified; waiting for "confirmed" to install it. |
 
 ## Repository
 
@@ -1037,6 +1037,38 @@ On `bec054f4` (RC8 code plus the Home fix):
 - A22 fails on the RC8 code (3 of 3 runs) and under each of three one-line mutations of the fix.
 - Intermittent, not caused by the fix: A10 ("Execution context was destroyed") failed once on the RC8 code too. A2 failed once in 4 fix runs; 10 isolated runs, 5 on the fix and 5 on the RC8 code, all passed with the same 3 snapshot reads.
 - Not run: `build215-ui-qa` (needs Docker in the test profile).
+
+## RC9 (signed): run 48144910181, commit `f992e530`
+
+The owner approved the push and RC9 on 2026-12-08. `dev` was fast-forwarded
+`668b5385..f992e530` (3 commits: the RC8 record, the Home fix, docs) and built by
+`windows-release.yml` (workflow_dispatch; publish skipped, nothing released). All jobs
+green: static validation, RC validation (454/454 on Linux), Windows (signed), Linux.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `AnxOS-Control-Center-Setup-2.0-build219.exe` (441,673,240 bytes) | `a57b9589c70b0da95dc25c9f1d9aa04aee4fcaeb2db652338435c3e4ce015ec3` |
+| `AnxOS-Control-Center-2.0-build219-portable.exe` (439,925,192 bytes) | `cfd8f79964f56aadab55483f04384b573993b9f3cd1d007fd8cdb51d4183eac8` |
+| `AnxOS-Control-Center-2.0-build219.deb` | `dfff4fffef4a6ccc116552d093cab79fd9e8866cfa29e2ae7925554a36ea6421` |
+| `AnxOS-Control-Center-2.0-build219.AppImage` | `4f708d28f9afeea4ae90ac1a938b03fb203e070a763eb744a12fdfac20a394b9` |
+| `AnxOS-Agent-2.0-build219.deb` | `f6a2ee7e7f309bf2321633e690f28aa5cac62662ca7424a9d6be43164a4deb82` |
+| `latest.yml` | `7af8b4571d43855ce8ac9f55f9183196eb4502d3a72ae9ce87cd681f21c1767b` |
+
+- Setup and portable: Authenticode Valid, timestamped, `CN=Anjo ROSIMO, O=Anjo ROSIMO`.
+  The issuing CA rotated to Microsoft ID Verified CS EOC CA 03 (RC8: AOC CA 04); the PCA
+  (Code Signing PCA 2021) and root (Identity Verification Root 2020) are the same as RC8's,
+  by thumbprint. The chain builds with an online revocation check.
+- Setup is 2,248 bytes larger than RC8's. `latest.yml` matches Setup's SHA-512 and size;
+  `latest-linux.yml` matches the AppImage and `.deb`. The Agent's `.sha256` file matches
+  the package.
+- Agent package against RC8's: only `agent-release.json` differs (`2.0-build219` from
+  `f992e530`, clean tree); maintainer scripts identical; no CR byte in any text file.
+  `verify-packaged-app.js` found no unresolved require in the desktop `.deb`, whose
+  `app.asar` contains the Home fix.
+- Downloaded to `%LOCALAPPDATA%\AnxHost-RCuild219-rc9-run48144910181`.
+
+Acceptance should cover the RC8 finding (Home's Agent tile after launch and after a switch,
+without opening Agent Control) and repeat the RC7 checks.
 
 ## Deferred, honestly
 
