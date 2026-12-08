@@ -13,7 +13,7 @@ Plan: `PLANS.md` (Build 219 section). Protocol: `AGENTS.md` (ADP).
 | 219-C stage 0 (rename-redirect test) | **Prepared, not run** (`a75feb23`). Waiting for the owner's approval to create, then later delete, the disposable repository. |
 | 219-C stage 2 (production rename) | **Not in Build 219**, as planned. |
 | 219-D Infrastructure readiness | **Complete, read-only** (`4d4289fb`). No machine changed. |
-| 219-E Stabilization and RC preparation | **Local work complete.** Version 219, release notes, known limitations and docs (`7147981a`); gate passed (below). Signed RC1 built (run 46831189524, `5f10940e`), installed and accepted on the owner's PC: **RC1 blocked** by three Build 219 wording defects (below), fixed. Signed RC2 built (run 46956543926, `3de72fe4`) and installed: **RC2 blocked** by one Blueprint editor defect (below), fixed in `bfa655bf`; the Docker totals fix `ab2cf7bf` was added at the owner's request. Signed RC3 built (run 47035289542, `ab2cf7bf`) and installed: **RC3 blocked** by Blueprint editor defects (below), fixed in `7db5ceab` and validated. Signed RC4 built (run 47047711112, `982617f4`), verified and installed: **RC4 blocked** by Blueprint defects (below), fixed in `09760c7d`, `1430e37c` and `273ee4ec`, and validated. Signed RC5 built (run 47264767959, `c9b320fd`) verified and installed: **RC5 blocked** by defects older than Build 219 in how the Local Agent is stopped, restored and shown (below), fixed in `681ce280` and `15f4306f` and validated. Signed RC6 built (run 47318827275, `2cd6e7d6`) verified and installed: **RC6 blocked** by what Agent Control, the Blueprint review, Home and Sharing said (below), fixed in `e0bd3ac5` and `fe08ca34` and validated. Signed RC7 built (run 47389353046, `a1604722`) and verified and installed: **RC7 blocked** by what Agent Control, Home, Sharing and My Servers showed (below), fixed in `a2af6870` and validated. Signed RC8 built (run 47418940466, `668b5385`) and verified; waiting for "confirmed" to install it. |
+| 219-E Stabilization and RC preparation | **Local work complete.** Version 219, release notes, known limitations and docs (`7147981a`); gate passed (below). Signed RC1 built (run 46831189524, `5f10940e`), installed and accepted on the owner's PC: **RC1 blocked** by three Build 219 wording defects (below), fixed. Signed RC2 built (run 46956543926, `3de72fe4`) and installed: **RC2 blocked** by one Blueprint editor defect (below), fixed in `bfa655bf`; the Docker totals fix `ab2cf7bf` was added at the owner's request. Signed RC3 built (run 47035289542, `ab2cf7bf`) and installed: **RC3 blocked** by Blueprint editor defects (below), fixed in `7db5ceab` and validated. Signed RC4 built (run 47047711112, `982617f4`), verified and installed: **RC4 blocked** by Blueprint defects (below), fixed in `09760c7d`, `1430e37c` and `273ee4ec`, and validated. Signed RC5 built (run 47264767959, `c9b320fd`) verified and installed: **RC5 blocked** by defects older than Build 219 in how the Local Agent is stopped, restored and shown (below), fixed in `681ce280` and `15f4306f` and validated. Signed RC6 built (run 47318827275, `2cd6e7d6`) verified and installed: **RC6 blocked** by what Agent Control, the Blueprint review, Home and Sharing said (below), fixed in `e0bd3ac5` and `fe08ca34` and validated. Signed RC7 built (run 47389353046, `a1604722`) and verified and installed: **RC7 blocked** by what Agent Control, Home, Sharing and My Servers showed (below), fixed in `a2af6870` and validated. Signed RC8 built (run 47418940466, `668b5385`) verified and installed: **RC8 blocked** by Home's Agent tile (below), fixed in `bec054f4` and validated. RC9 needs approval to push and build. |
 
 ## Repository
 
@@ -974,6 +974,69 @@ green: static validation, RC validation (454/454 on Linux), Windows (signed), Li
 
 Acceptance should also cover every RC7 finding on the real app, against the owner's Build 218
 Agent where the finding depended on it (the tunnel count).
+
+## RC8 acceptance on the owner's PC (2026-12-08, after "confirmed")
+
+Installed over RC7 with AnxHost Setup (Repair, in place). Before it, settings and server data
+were backed up to `%LOCALAPPDATA%\AnxHost-RC-backupsefore-build219-rc8-20261208-101925`.
+705 of 705 config files were present afterwards; only runtime records had changed (health
+times, session use, alert counts, the startup-recovery record, AnxNet host state). Server
+data was unchanged, the installed program's signature is valid, the Helper task is running
+with no time limit and 3 restarts, and the Agent reports `2.0-build219` with the same device
+ID, Agent ID and credential fingerprint. The installed `app.asar` contains every RC7 fix.
+Nothing was installed, deployed or accepted on any computer.
+
+Setup said "Stopped the Helper (no servers were running)" and ended with "Build 219 · Helper
+running"; the Agent's log has the graceful shutdown, started and completed.
+
+**Every RC7 finding passed in the installed app:**
+
+1. After a switch, Agent Control showed "Checking..." with a grey dot and no Compatibility
+   card, then Anxlab's own reply (Build 218, Compatible).
+2. Right after Stop the page said "Checking...", then "Stopped". Start brought the Helper back.
+3. Home and Sharing said "2 active" for Anxlab's two Playit tunnels.
+4. Home showed Docker "20 / 23" and "20 containers running" without opening Docker.
+5. My Servers' Start, Refresh and Create Server never dimmed across about 9 s of samples.
+6. This PC's Agent showed its CPU use (19.9%).
+
+**Also passed:** the Blueprint wizard up to Review (cancelled), Docker totals (20, 3, 78,
+13), Computers, a server's Overview, Console, Files, Backups and Settings, Add Server, Files,
+Terminal, Backups, Activity, Security, Settings, search, the assistant (it read 300 console
+lines), and close to tray and reopen (same renderer process).
+
+**Blocked by one finding, older than Build 219:**
+
+- **Home's Agent tile never read the Agent itself.** After launch it said "Checking..." until
+  Refresh Dashboard was pressed. After a switch to Windows Desktop it kept Anxlab's "Agent 2.0
+  Build 218" (this PC's Agent is Build 219). The tile is drawn only from Agent Control's reply,
+  and Home asked for one only from Refresh Dashboard and Shift+R. Home now reads the Agent
+  when it is opened and after a switch, and the tile says "Checking..." while it waits.
+  `acceptance-fixes-ui-qa` A22 fails on the RC8 code, and fails under each of three one-line
+  mutations of the fix (no read on open, no read after a switch, tile not cleared).
+- **A test leak the fix exposed.** A17 replaced the `agentControl:list` handler with a canned
+  reply and never put the real one back. Nothing read Agent Control after A17 before, so it
+  didn't matter; with Home reading it, the canned reply's old node-state snapshot was applied
+  and A20 to A22 timed out. A17 now restores the real handler in a `finally`.
+
+**Seen, not changed:** Node health on Home moves between "Healthy · 0 issues" and "Degraded ·
+6 issues" (Activity repeats "Anxlab health degraded", as in RC7), Docker details read Health
+and Restart policy "Unavailable", and the administrator PowerShell window shows during
+Setup's Helper step.
+
+**Not verified for real:** Restore AnxHost Helper, and "servers saved" with a server running.
+
+### Validation for RC9 (2026-12-08)
+
+On `bec054f4` (RC8 code plus the Home fix):
+
+- `npm run rc:validate`: 454 of 454 passed.
+- `npm run qa:release`: 161 of 161 passed, `acceptance-fixes-ui-qa` 22 of 22 (second run). The first run failed A20 to A22: A17's canned `agentControl:list` reply was never removed, and its old node-state snapshot reached later checks once Home read Agent Control. A17 now restores the real handler in a `finally`.
+- `blueprints-ui-qa`: 20 of 20 passed.
+- The developer's real Local Agent refused 0 requests during both runs.
+- `git diff --check`: clean.
+- A22 fails on the RC8 code (3 of 3 runs) and under each of three one-line mutations of the fix.
+- Intermittent, not caused by the fix: A10 ("Execution context was destroyed") failed once on the RC8 code too. A2 failed once in 4 fix runs; 10 isolated runs, 5 on the fix and 5 on the RC8 code, all passed with the same 3 snapshot reads.
+- Not run: `build215-ui-qa` (needs Docker in the test profile).
 
 ## Deferred, honestly
 

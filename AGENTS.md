@@ -1807,6 +1807,19 @@ Use this section to accumulate verified project knowledge over time. Add entries
     before writing down a duration.
   - Mutate each new guard once. One that no check needs is either untested or not needed.
 
+### 2026-12-08 — Build 219 RC8 acceptance: a tile that only another page filled
+
+- **Problem:** Home's Agent tile said "Checking..." after launch until Refresh Dashboard was
+  pressed, and after a switch it kept the previous computer's Agent build.
+- **Cause:** The tile is drawn only from Agent Control's reply, and Home never asked for one.
+  It showed whatever Agent Control had last read. RC7's fix cleared Agent Control's own fields
+  on a switch, but not this tile.
+- **Resolution:** Home reads the Agent when it is opened and after a switch, and the tile says
+  "Checking..." while it waits. `acceptance-fixes-ui-qa` A22.
+- **Lesson:** For every value a page shows, find the call that fetches it on that page. A value
+  that only another page's poll fills is stale on this one. When a fix clears a page's own
+  fields, search for every element outside that page the same reply draws.
+
 ## Future Improvements
 
 Keep optional ideas separate from active work. An item in this list is not authorization to implement it.
