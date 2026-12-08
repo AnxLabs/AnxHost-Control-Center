@@ -58,6 +58,9 @@
 //       is opened, and counts none before
 //   A21 reading the server list doesn't grey out Start, Refresh or Create
 //       Server, and a list read before Start never puts "Stopped" back
+// Found by the Build 219 RC8 acceptance in the installed app:
+//   A22 Home's Agent tile describes the selected computer's Agent: it reads it
+//       after a switch and when Home is opened, and claims nothing in between
 // Set ACCEPTANCE_QA_SHOTS=<dir> to keep screenshots. ANX_QA_APP_ROOT runs
 // these checks against another checkout (used to show they fail before the
 // fixes).
@@ -743,6 +746,11 @@ async function main() {
       const ranBefore = (agent) => agent && { ...agent, runtime: { ...agent.runtime, connected: true, reachable: true, serviceState: "running", latencyMs: 15, uptimeSeconds: 120 } };
       await app.evaluate(({ ipcMain }, replies) => {
         let first = true;
+        // Kept so the real handler is put back after this check: later checks (A22)
+        // read Agent Control, and this reply carries an old node-state snapshot.
+        const real = ipcMain._invokeHandlers?.get("agentControl:list");
+        if (typeof real !== "function") throw new Error("the real agentControl:list handler could not be kept");
+        globalThis.__qaRealAgentList = real;
         ipcMain.removeHandler("agentControl:list");
         ipcMain.handle("agentControl:list", async () => {
           if (!first) return replies.stopped;
@@ -751,30 +759,37 @@ async function main() {
           return replies.running;
         });
       }, { stopped: stoppedReply, running: { ...stoppedReply, local: ranBefore(stoppedReply.local), activeAgent: ranBefore(stoppedReply.activeAgent) } });
-      const after = await page.evaluate(async () => {
-        // A reading from a second ago, as while the Agent was still running.
-        const local = agentControlState.local;
-        agentControlLastRuntimeSnapshot = { owner: local.nodeId || local.targetType || "local-agent", runtime: { ...local.runtime, connected: true, reachable: true, serviceState: "running", latencyMs: 15, uptimeSeconds: 120 }, timestamp: Date.now() };
-        refreshAgentControl();
-        const before = new Set(document.querySelectorAll(".app-modal-backdrop"));
-        const finished = agentControlActionsFinished;
-        const done = runAgentControlAction("stop", { target: "local" });
-        await new Promise((resolve) => setTimeout(resolve, 400));
-        const dialog = [...document.querySelectorAll(".app-modal-backdrop")].find((entry) => !before.has(entry));
-        [...dialog.querySelectorAll("button")].find((button) => button.textContent.trim() === "Continue").click();
-        const read = (name) => document.querySelector(`[data-agent-control-field="${name}"]`)?.textContent.trim();
-        // The next reply is seconds away when the action ends.
-        while (agentControlActionsFinished === finished) await new Promise((resolve) => setTimeout(resolve, 5));
-        // Other parts of the app redraw the page in the meantime.
-        refreshAgentControlEligibility();
-        const ended = { process: read("pid"), latency: read("latency"), pill: document.querySelector("[data-agent-control-status]")?.textContent.trim() };
-        await done;
-        return { ended, process: read("pid"), latency: read("latency") };
-      });
-      assert.deepStrictEqual(after.ended, { process: "Checking...", latency: "Checking...", pill: "Checking" }, "nothing from before the stop is shown while the next reply is on its way");
-      delete after.ended;
-      assert.deepStrictEqual(await app.evaluate(() => globalThis.__qaAgentCalls), ["stop"]);
-      assert.deepStrictEqual(after, { process: "Stopped", latency: "Unavailable" }, "a stopped Agent is not shown as running");
+      try {
+        const after = await page.evaluate(async () => {
+          // A reading from a second ago, as while the Agent was still running.
+          const local = agentControlState.local;
+          agentControlLastRuntimeSnapshot = { owner: local.nodeId || local.targetType || "local-agent", runtime: { ...local.runtime, connected: true, reachable: true, serviceState: "running", latencyMs: 15, uptimeSeconds: 120 }, timestamp: Date.now() };
+          refreshAgentControl();
+          const before = new Set(document.querySelectorAll(".app-modal-backdrop"));
+          const finished = agentControlActionsFinished;
+          const done = runAgentControlAction("stop", { target: "local" });
+          await new Promise((resolve) => setTimeout(resolve, 400));
+          const dialog = [...document.querySelectorAll(".app-modal-backdrop")].find((entry) => !before.has(entry));
+          [...dialog.querySelectorAll("button")].find((button) => button.textContent.trim() === "Continue").click();
+          const read = (name) => document.querySelector(`[data-agent-control-field="${name}"]`)?.textContent.trim();
+          // The next reply is seconds away when the action ends.
+          while (agentControlActionsFinished === finished) await new Promise((resolve) => setTimeout(resolve, 5));
+          // Other parts of the app redraw the page in the meantime.
+          refreshAgentControlEligibility();
+          const ended = { process: read("pid"), latency: read("latency"), pill: document.querySelector("[data-agent-control-status]")?.textContent.trim() };
+          await done;
+          return { ended, process: read("pid"), latency: read("latency") };
+        });
+        assert.deepStrictEqual(after.ended, { process: "Checking...", latency: "Checking...", pill: "Checking" }, "nothing from before the stop is shown while the next reply is on its way");
+        delete after.ended;
+        assert.deepStrictEqual(await app.evaluate(() => globalThis.__qaAgentCalls), ["stop"]);
+        assert.deepStrictEqual(after, { process: "Stopped", latency: "Unavailable" }, "a stopped Agent is not shown as running");
+      } finally {
+        await app.evaluate(({ ipcMain }) => {
+          ipcMain.removeHandler("agentControl:list");
+          ipcMain.handle("agentControl:list", globalThis.__qaRealAgentList);
+        });
+      }
       console.log("PASS A17 Restart and Rotate Token ask first; a stopped Agent reads Stopped");
     });
 
@@ -896,10 +911,49 @@ async function main() {
       console.log("PASS A21 servers can be started while the list is being read");
     });
 
+    await check("A22", async () => {
+      const tile = () => ({
+        status: document.querySelector('[data-field="dashboardAgentStatus"]').textContent.trim(),
+        version: document.querySelector('[data-field="dashboardAgentVersion"]').textContent.trim(),
+      });
+      // What Agent Control's own reply says about the selected computer.
+      const settledFor = (id) => {
+        if (agentControlState?.selectedNodeId !== id || agentControlRefreshInFlight) return false;
+        const shown = {
+          status: document.querySelector('[data-field="dashboardAgentStatus"]').textContent.trim(),
+          version: document.querySelector('[data-field="dashboardAgentVersion"]').textContent.trim(),
+        };
+        const target = getAgentControlOverviewTarget(agentControlState);
+        const build = getAgentBuildLabel(getAgentRuntimeForDisplay(target).runtime, target);
+        return shown.status === getAgentStatusSnapshot(target).primary &&
+          shown.version === (build ? `Agent ${build}` : `Agent: ${AGENT_BUILD_NOT_REPORTED.toLowerCase()}`);
+      };
+      // Lab on Home, read by Home itself: the last reply is this PC's, and Lab is
+      // selected on a page that doesn't read Agent Control.
+      await page.evaluate(async () => { window.showPage("settings"); await selectNode("application-host"); await refreshAgentControl(); });
+      await waitFor(page, () => agentControlState?.selectedNodeId === "application-host" && !agentControlRefreshInFlight, null, "a reply for this PC", 30000);
+      await page.evaluate(async () => { await selectNode("lab"); window.showPage("dashboard"); });
+      await waitFor(page, settledFor, "lab", "Home to read Lab's Agent when it is opened", 30000);
+      const lab = await page.evaluate(tile);
+      assert.strictEqual(lab.status, "Connected", `Home reads Lab's Agent (${lab.status} / ${lab.version})`);
+      // Switch on Home: nothing from Lab's reply stays, then this PC's reply is shown.
+      const during = await page.evaluate(() => {
+        selectNode("application-host");
+        return {
+          status: document.querySelector('[data-field="dashboardAgentStatus"]').textContent.trim(),
+          version: document.querySelector('[data-field="dashboardAgentVersion"]').textContent.trim(),
+        };
+      });
+      assert.deepStrictEqual(during, { status: "Checking...", version: "Waiting for a reply" }, `Lab's Agent is not shown for this PC (${during.status} / ${during.version})`);
+      await waitFor(page, settledFor, "application-host", "Home to read this PC's Agent after a switch", 30000);
+      await shot(page, "a22-home-agent-tile");
+      console.log("PASS A22 Home's Agent tile follows the selected computer");
+    });
+
     const unexpected = errors.filter((message) => !/ResizeObserver loop/.test(message));
     if (unexpected.length) failures.push(`renderer errors: ${unexpected.join(" | ")}`);
     if (failures.length) throw new Error(`${failures.length} check(s) failed:\n  ${failures.join("\n  ")}`);
-    console.log(`Acceptance fixes UI QA: ${only.size || 21} checks passed. Screenshots: ${shotsDir}`);
+    console.log(`Acceptance fixes UI QA: ${only.size || 22} checks passed. Screenshots: ${shotsDir}`);
   } finally {
     await Promise.race([app.close().catch(() => {}), new Promise((resolve) => setTimeout(resolve, 15000))]);
     await agent.stop().catch(() => {});

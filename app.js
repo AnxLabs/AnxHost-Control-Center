@@ -5007,10 +5007,11 @@ function showPage(pageName) {
     refreshAmpDashboard();
   }
 
-  // Home shows this computer's containers, which no poll reads while the Docker
-  // page is closed. Startup reads them itself.
+  // Home shows this computer's containers and Agent, which no poll reads while
+  // the Docker and Agent Control pages are closed. Startup reads Docker itself.
   if (safePageName === "dashboard" && setupDetectionResolved && !isAppLockedForBackgroundWork()) {
     refreshDockerStatus({ notify: false });
+    refreshAgentControl();
   }
 
   if (safePageName === "playit") {
@@ -6030,6 +6031,9 @@ function renderAgentControlChecking() {
   if (agentStatusDot) agentStatusDot.dataset.agentState = "offline";
   if (agentControlMessage) agentControlMessage.textContent = `Checking ${name}...`;
   [...agentControlFields, ...agentLifecycleFields].forEach((field) => { field.textContent = "Checking..."; });
+  // Home's Agent tile is drawn from the same reply.
+  setField("dashboardAgentStatus", "Checking...");
+  setField("dashboardAgentVersion", "Waiting for a reply");
   const compatibility = document.querySelector("[data-agent-compatibility-card]");
   if (compatibility) {
     compatibility.dataset.compatibilityVisible = "false";
@@ -40019,6 +40023,7 @@ async function reloadActiveNodeData(context = getNodeRequestContext("reload-node
       refreshPlayitStatus(),
       refreshInstances({ refreshMetrics: true }),
       refreshDockerStatus({ notify: false }),
+      refreshAgentControl(),
     );
   }
   if (["amp", "minecraft"].includes(activePageName)) {
