@@ -5,18 +5,18 @@ window.ANXOS_DOWNLOAD_CONFIG = {
   siteUrl: "https://anxhost.anxlabs.net",
   logoPath: "/assets/anxhost-logo.png",
   latestVersion: "2.0",
-  build: "218",
-  buildNumber: "218",
+  build: "219",
+  buildNumber: "219",
   channel: "Private Alpha",
-  releaseLabel: "Version 2.0 Build 218 Private Alpha",
-  releaseDate: "November 28, 2026",
-  releaseTag: "v2.0-build218",
+  releaseLabel: "Version 2.0 Build 219 Private Alpha",
+  releaseDate: "December 9, 2026",
+  releaseTag: "v2.0-build219",
   releaseRepository: {
     owner: "AnxLabs",
     repo: "AnxOS-Control-Center-Releases",
   },
   repositoryUrl: "https://github.com/AnxLabs/AnxOS-Control-Center-Releases",
-  releaseUrl: "https://github.com/AnxLabs/AnxOS-Control-Center-Releases/releases/tag/v2.0-build218",
+  releaseUrl: "https://github.com/AnxLabs/AnxOS-Control-Center-Releases/releases/tag/v2.0-build219",
   githubReleasesApiUrl: "https://api.github.com/repos/AnxLabs/AnxOS-Control-Center-Releases/releases?per_page=20",
   stableDownloadEndpoints: {
     windows: "/api/download/latest/windows",
@@ -26,23 +26,48 @@ window.ANXOS_DOWNLOAD_CONFIG = {
   },
   releaseAssets: [
       {
-          fileName: "AnxOS-Control-Center-Setup-2.0-build218.exe",
-          url: "https://github.com/AnxLabs/AnxOS-Control-Center-Releases/releases/download/v2.0-build218/AnxOS-Control-Center-Setup-2.0-build218.exe"
+          fileName: "AnxOS-Control-Center-Setup-2.0-build219.exe",
+          url: "https://github.com/AnxLabs/AnxOS-Control-Center-Releases/releases/download/v2.0-build219/AnxOS-Control-Center-Setup-2.0-build219.exe"
       },
       {
-          fileName: "AnxOS-Control-Center-2.0-build218-portable.exe",
-          url: "https://github.com/AnxLabs/AnxOS-Control-Center-Releases/releases/download/v2.0-build218/AnxOS-Control-Center-2.0-build218-portable.exe"
+          fileName: "AnxOS-Control-Center-2.0-build219-portable.exe",
+          url: "https://github.com/AnxLabs/AnxOS-Control-Center-Releases/releases/download/v2.0-build219/AnxOS-Control-Center-2.0-build219-portable.exe"
       },
       {
-          fileName: "AnxOS-Control-Center-2.0-build218.AppImage",
-          url: "https://github.com/AnxLabs/AnxOS-Control-Center-Releases/releases/download/v2.0-build218/AnxOS-Control-Center-2.0-build218.AppImage"
+          fileName: "AnxOS-Control-Center-2.0-build219.AppImage",
+          url: "https://github.com/AnxLabs/AnxOS-Control-Center-Releases/releases/download/v2.0-build219/AnxOS-Control-Center-2.0-build219.AppImage"
       },
       {
-          fileName: "AnxOS-Control-Center-2.0-build218.deb",
-          url: "https://github.com/AnxLabs/AnxOS-Control-Center-Releases/releases/download/v2.0-build218/AnxOS-Control-Center-2.0-build218.deb"
+          fileName: "AnxOS-Control-Center-2.0-build219.deb",
+          url: "https://github.com/AnxLabs/AnxOS-Control-Center-Releases/releases/download/v2.0-build219/AnxOS-Control-Center-2.0-build219.deb"
       }
   ],
   releaseNotes: [
+      {
+          "version": "2.0",
+          "build": 219,
+          "channel": "Private Alpha",
+          "tag": "v2.0-build219",
+          "date": "December 9, 2026",
+          "datetime": "2026-12-10",
+          "title": "AnxHost Control Center v2.0 — Build 219",
+          "summary": "Build 219 makes your infrastructure reusable. A Blueprint describes a whole setup (which servers, on which ports, in which order, with backups) so you can deploy it again on any of your computers in a few clicks. Your servers, computers, settings, backups, SSH profiles and paired phones carry over when you update.",
+          "changes": [
+              "**Blueprints.** A new Blueprints page under Run. Start from an example (Minecraft community server, Valheim with nightly backups, a monitoring stack, a website with uptime monitoring), build your own, or save servers you already have as a Blueprint. Blueprints can be edited, duplicated, renamed, exported and imported.",
+              "**Deploy a Blueprint step by step.** Choose a computer, review what AnxHost found there (free memory and disk, ports in use, Docker, existing servers), see who could connect to the servers, type any passwords they need, accept the Minecraft EULA if asked, and approve. Servers install one at a time in the right order, with their backup schedules.",
+              "**Recovery that tells the truth.** If one server fails, the others stay installed and the ones that depend on it are skipped; Retry installs only what's missing. Cancel stops at the next safe point. Removing a deployment keeps its servers unless you choose otherwise and confirm twice. Generated passwords are shown once and never saved to a file.",
+              "**AnxHost Relay (Experimental).** Network › Sharing now shows the state of a public gateway you run yourself on AnxNet, and the address of each server shared through it. It is off until you set one up; AnxHost doesn't host, rent or pay for a gateway. See `docs/anxhost/SELF_HOSTED_EDGE.md`.",
+              "**Each sharing provider shows its own address.** Selecting AnxHost Relay or another provider never shows a Playit address any more.",
+              "**Ready for the Releases repository's new name.** Updates for this app and for your Agents look for releases under `AnxHost-Control-Center-Releases` first and under the current name otherwise. Nothing changes for you today; the repository itself hasn't been renamed.",
+              "**The Sharing page could show Playit's address for AnxHost Relay** (Build 218 and earlier).",
+              "**Stopping the AnxHost Helper on Windows ended its servers without saving.** Stop and Restart in Agent Control, and AnxHost Setup, now ask the Helper to stop its servers properly first. Setup tells you when an older Helper can't.",
+              "**Restore AnxHost Helper wasn't offered** when Setup had left the Helper stopped. It is offered after you sign in, and only asks for administrator approval if Windows needs it.",
+              "**Agent Control mixed up computers.** The Local AnxHost Agent card acts on this PC, whichever computer is selected, and switching computers no longer shows the previous one's details. A value nobody measured reads \"Unavailable\", not 0. A stopped Agent no longer reads \"Running\" for a few more seconds.",
+              "**Restart and Rotate Token for this PC's Agent ask first**, because both stop the servers it runs.",
+              "**The sidebar could overflow a short window** now that it has one more entry."
+          ],
+          "url": "https://github.com/AnxLabs/AnxOS-Control-Center-Releases/releases/tag/v2.0-build219"
+      },
       {
           "version": "2.0",
           "build": 218,

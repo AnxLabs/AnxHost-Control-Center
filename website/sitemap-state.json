@@ -3,33 +3,33 @@
   "pages": {
     "/": {
       "source": "website/index.html",
-      "sha256": "ce02a985e80f2b630e6882e9507afb476cb55a1e60f7f3c806e6cb7def6e36d7",
-      "lastmod": "2026-11-29"
+      "sha256": "919463ae2490d3a9fb31ad7e19b46ffafd1d8429072111840493d8d5856b9eb2",
+      "lastmod": "2026-12-10"
     },
     "/release-notes": {
       "source": "website/release-notes.html",
-      "sha256": "3313edbd9947ac3ae4609cfc420004995e9852b921d0034d30e970819b9303a5",
-      "lastmod": "2026-11-29"
+      "sha256": "318e530f03757eb2cf45ed94ad74cabfebb715a7f598df84e307680e2ee7d9b7",
+      "lastmod": "2026-12-10"
     },
     "/download": {
       "source": "website/download.html",
-      "sha256": "8811637f3c08f6c99948b8f495270a14932c7f8dd121004eca8f7653901adebf",
-      "lastmod": "2026-11-29"
+      "sha256": "1df8dd7b7e8294b0b5fc35bf4090d92f34a1b2767b57ee324237e38ed985a1d1",
+      "lastmod": "2026-12-10"
     },
     "/features/": {
       "source": "website/features/index.html",
-      "sha256": "a7178d293578a905bc9ec6f9ac8e425dad6496898e31896dd1696df8c50bf3b0",
-      "lastmod": "2026-11-29"
+      "sha256": "90d9a2623f87d1a5b1916aa59f29f78a960b7de8631d9307dff78d8964b45919",
+      "lastmod": "2026-12-10"
     },
     "/getting-started/": {
       "source": "website/getting-started/index.html",
-      "sha256": "410bc1a288138e92d784af0a8276eec203ab376084c55b01901879faa6d61baf",
-      "lastmod": "2026-11-29"
+      "sha256": "2e8c14ada495ddfb385ca9a791514af613cc86cb38193b190cd720b222f9f44a",
+      "lastmod": "2026-12-10"
     },
     "/system-requirements/": {
       "source": "website/system-requirements/index.html",
-      "sha256": "13d188e34a0e8e2b8d45efcb886eb4c084758ceafc4bae8e34797b77bbf965d6",
-      "lastmod": "2026-11-29"
+      "sha256": "dcc792f490e1f9a24ec38811be5db5e971142946886c163dc4c909fcb691792f",
+      "lastmod": "2026-12-10"
     },
     "/setup/": {
       "source": "website/setup/index.html",
@@ -38,18 +38,18 @@
     },
     "/windows-installation/": {
       "source": "website/windows-installation/index.html",
-      "sha256": "33bc10581f90da72a23fec930628745ddd48ac3bebe4c17cb9da5ba3c8d2b4b8",
-      "lastmod": "2026-11-29"
+      "sha256": "5c6276a95e0f7e46c1439ab2764e414bf850ed69c1c8601e084d0cbd83c07851",
+      "lastmod": "2026-12-10"
     },
     "/security-privacy/": {
       "source": "website/security-privacy/index.html",
-      "sha256": "ac578cac96ac53e045d540faeb67e9cfd1df876d900529bf00a61c42690da739",
-      "lastmod": "2026-11-29"
+      "sha256": "6ce2445ab2a8a7ee51e5b9c3bb017b48e80927b98ebb56b7131383ff02d928e6",
+      "lastmod": "2026-12-10"
     },
     "/faq/": {
       "source": "website/faq/index.html",
-      "sha256": "5610ea833a6b5ab9fdcd23b3303e3321b2904005de1a158904038fb31091c01d",
-      "lastmod": "2026-11-29"
+      "sha256": "bf26d2305fef5c5d939ee25f74183dbada664f81921cc508c1c55745a8264eba",
+      "lastmod": "2026-12-10"
     }
   }
 }
