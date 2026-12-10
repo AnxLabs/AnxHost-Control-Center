@@ -13,7 +13,7 @@ Plan: `PLANS.md` (Build 219 section). Protocol: `AGENTS.md` (ADP).
 | 219-C stage 0 (rename-redirect test) | **Prepared, not run** (`a75feb23`). Waiting for the owner's approval to create, then later delete, the disposable repository. |
 | 219-C stage 2 (production rename) | **Not in Build 219**, as planned. |
 | 219-D Infrastructure readiness | **Complete, read-only** (`4d4289fb`). No machine changed. |
-| 219-E Stabilization and RC preparation | **Local work complete.** Version 219, release notes, known limitations and docs (`7147981a`); gate passed (below). Signed RC1 built (run 46831189524, `5f10940e`), installed and accepted on the owner's PC: **RC1 blocked** by three Build 219 wording defects (below), fixed. Signed RC2 built (run 46956543926, `3de72fe4`) and installed: **RC2 blocked** by one Blueprint editor defect (below), fixed in `bfa655bf`; the Docker totals fix `ab2cf7bf` was added at the owner's request. Signed RC3 built (run 47035289542, `ab2cf7bf`) and installed: **RC3 blocked** by Blueprint editor defects (below), fixed in `7db5ceab` and validated. Signed RC4 built (run 47047711112, `982617f4`), verified and installed: **RC4 blocked** by Blueprint defects (below), fixed in `09760c7d`, `1430e37c` and `273ee4ec`, and validated. Signed RC5 built (run 47264767959, `c9b320fd`) verified and installed: **RC5 blocked** by defects older than Build 219 in how the Local Agent is stopped, restored and shown (below), fixed in `681ce280` and `15f4306f` and validated. Signed RC6 built (run 47318827275, `2cd6e7d6`) verified and installed: **RC6 blocked** by what Agent Control, the Blueprint review, Home and Sharing said (below), fixed in `e0bd3ac5` and `fe08ca34` and validated. Signed RC7 built (run 47389353046, `a1604722`) and verified and installed: **RC7 blocked** by what Agent Control, Home, Sharing and My Servers showed (below), fixed in `a2af6870` and validated. Signed RC8 built (run 47418940466, `668b5385`) verified and installed: **RC8 blocked** by Home's Agent tile (below), fixed in `bec054f4` and validated. Signed RC9 built (run 48144910181, `f992e530`), verified, installed and accepted on the owner's PC with no findings: **ready for publication**, waiting for "🚀 publish". |
+| 219-E Stabilization and RC preparation | **Local work complete.** Version 219, release notes, known limitations and docs (`7147981a`); gate passed (below). Signed RC1 built (run 46831189524, `5f10940e`), installed and accepted on the owner's PC: **RC1 blocked** by three Build 219 wording defects (below), fixed. Signed RC2 built (run 46956543926, `3de72fe4`) and installed: **RC2 blocked** by one Blueprint editor defect (below), fixed in `bfa655bf`; the Docker totals fix `ab2cf7bf` was added at the owner's request. Signed RC3 built (run 47035289542, `ab2cf7bf`) and installed: **RC3 blocked** by Blueprint editor defects (below), fixed in `7db5ceab` and validated. Signed RC4 built (run 47047711112, `982617f4`), verified and installed: **RC4 blocked** by Blueprint defects (below), fixed in `09760c7d`, `1430e37c` and `273ee4ec`, and validated. Signed RC5 built (run 47264767959, `c9b320fd`) verified and installed: **RC5 blocked** by defects older than Build 219 in how the Local Agent is stopped, restored and shown (below), fixed in `681ce280` and `15f4306f` and validated. Signed RC6 built (run 47318827275, `2cd6e7d6`) verified and installed: **RC6 blocked** by what Agent Control, the Blueprint review, Home and Sharing said (below), fixed in `e0bd3ac5` and `fe08ca34` and validated. Signed RC7 built (run 47389353046, `a1604722`) and verified and installed: **RC7 blocked** by what Agent Control, Home, Sharing and My Servers showed (below), fixed in `a2af6870` and validated. Signed RC8 built (run 47418940466, `668b5385`) verified and installed: **RC8 blocked** by Home's Agent tile (below), fixed in `bec054f4` and validated. Signed RC9 built (run 48144910181, `f992e530`), verified, installed and accepted on the owner's PC with no findings. **Published 2026-12-09** as `v2.0-build219` (below). |
 
 ## Repository
 
@@ -1113,6 +1113,51 @@ Seen, not changed (as in RC8): Node health moves between Warning and Degraded wi
 Activity alerts; Add Server's download list still shows two old failed installs. Not verified
 for real: Restore AnxHost Helper, and "servers saved" with a server running (no server runs
 on this PC).
+
+## Published (2026-12-09)
+
+- The owner approved with `🚀 publish`. Records were pushed to `dev`
+  (`f992e530..42091b4b`).
+- `v2.0-build219` (annotated, "AnxHost Control Center v2.0-build219") was tagged on the
+  accepted RC9 commit `f992e530`.
+- **Release run** 48480064212 passed all five jobs (static validation, rc-validation,
+  Windows, Linux, publish) and published 12 assets to AnxOS-Control-Center-Releases as a
+  pre-release.
+- **Published files**, downloaded and checked:
+  - All 11 `SHA256SUMS` entries match.
+  - Setup and portable are Authenticode Valid (timestamped, `CN=Anjo ROSIMO`).
+  - `latest.yml` (SHA-512, size) describes Setup; `latest-linux.yml` describes the AppImage
+    and `.deb`; the Agent's `.sha256` matches; `update-manifest.json` reads Version 2.0
+    Build 219 Private Alpha; the release notes are `RELEASE_NOTES_2.0-build219.md`.
+  - The Agent package differs from RC9's only in `agent-release.json`, which names
+    `f992e530`, clean tree. The desktop `.deb` resolves every require and contains the Home fix.
+  - The tag run signs again, so the files differ from RC9's.
+
+  | Asset | SHA-256 |
+  | --- | --- |
+  | Setup | `383a7e990a03cf08167d3a851684501dcbfcb7e5f3d8b0b3cf92b75a88e1cce5` |
+  | Portable | `0918bc16cefd6334a91da4419b857ea61ce942dc3fdd70d54cc06a3f06d349ec` |
+  | Linux `.deb` | `20bdea463ce7f8907369803bac25519ffc1bb2f11ef2746cae2273813875e734` |
+  | AppImage | `ef490a1216fbb8479340c3bdedcb38f52664d5a50ef0f97b9b46d2d8a525cae5` |
+  | Agent `.deb` | `399c2b270393ed6330026126662a83d8de95b5525b29db7cb27d55a88ea0855f` |
+
+- **Promotion run** 48483437831 passed every step: website metadata commit `8f937a7a` on
+  `dev`, Stable Latest in both repositories, and the Releases README managed section.
+- **Guarded Pages deploy** 48483474877 failed on its first attempt: its guard asks the GitHub
+  API for the stable release without a token and got HTTP 403 (most likely the anonymous rate
+  limit on the shared runner). The guard refused the deploy, so nothing stale went out. Run
+  locally on `8f937a7a`, all three guard scripts passed; the job was rerun unchanged and
+  attempt 2 succeeded (deploy and IndexNow).
+- **Public checks:** both repositories report Latest `v2.0-build219`; the updater's
+  `latest.yml` and `update-manifest.json` at `releases/latest` are Build 219; the config on
+  `anxhost.anxlabs.net` and `anxoscontrolcenter.org` reads build 219, `v2.0-build219`;
+  `website-launch-check --stage=switched` passes 15 of 15; the download API sent all 48
+  sampled requests (4 platforms, 6 each, on both hosts) to the Build 219 files.
+- Not part of this release, unchanged: the production Releases repository rename (stage 2),
+  public gateways and DNS, SAUS.
+- Follow-up (not done, needs approval because it changes the deploy guard): give
+  `verify-website-config-vs-stable.js` the workflow's token so a rate limit cannot fail
+  the deploy.
 
 ## Deferred, honestly
 
