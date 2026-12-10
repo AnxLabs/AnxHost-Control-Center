@@ -13,7 +13,7 @@ Plan: `PLANS.md` (Build 219 section). Protocol: `AGENTS.md` (ADP).
 | 219-C stage 0 (rename-redirect test) | **Prepared, not run** (`a75feb23`). Waiting for the owner's approval to create, then later delete, the disposable repository. |
 | 219-C stage 2 (production rename) | **Not in Build 219**, as planned. |
 | 219-D Infrastructure readiness | **Complete, read-only** (`4d4289fb`). No machine changed. |
-| 219-E Stabilization and RC preparation | **Local work complete.** Version 219, release notes, known limitations and docs (`7147981a`); gate passed (below). Signed RC1 built (run 46831189524, `5f10940e`), installed and accepted on the owner's PC: **RC1 blocked** by three Build 219 wording defects (below), fixed. Signed RC2 built (run 46956543926, `3de72fe4`) and installed: **RC2 blocked** by one Blueprint editor defect (below), fixed in `bfa655bf`; the Docker totals fix `ab2cf7bf` was added at the owner's request. Signed RC3 built (run 47035289542, `ab2cf7bf`) and installed: **RC3 blocked** by Blueprint editor defects (below), fixed in `7db5ceab` and validated. Signed RC4 built (run 47047711112, `982617f4`), verified and installed: **RC4 blocked** by Blueprint defects (below), fixed in `09760c7d`, `1430e37c` and `273ee4ec`, and validated. Signed RC5 built (run 47264767959, `c9b320fd`) verified and installed: **RC5 blocked** by defects older than Build 219 in how the Local Agent is stopped, restored and shown (below), fixed in `681ce280` and `15f4306f` and validated. Signed RC6 built (run 47318827275, `2cd6e7d6`) verified and installed: **RC6 blocked** by what Agent Control, the Blueprint review, Home and Sharing said (below), fixed in `e0bd3ac5` and `fe08ca34` and validated. Signed RC7 built (run 47389353046, `a1604722`) and verified and installed: **RC7 blocked** by what Agent Control, Home, Sharing and My Servers showed (below), fixed in `a2af6870` and validated. Signed RC8 built (run 47418940466, `668b5385`) verified and installed: **RC8 blocked** by Home's Agent tile (below), fixed in `bec054f4` and validated. Signed RC9 built (run 48144910181, `f992e530`) and verified; waiting for "confirmed" to install it. |
+| 219-E Stabilization and RC preparation | **Local work complete.** Version 219, release notes, known limitations and docs (`7147981a`); gate passed (below). Signed RC1 built (run 46831189524, `5f10940e`), installed and accepted on the owner's PC: **RC1 blocked** by three Build 219 wording defects (below), fixed. Signed RC2 built (run 46956543926, `3de72fe4`) and installed: **RC2 blocked** by one Blueprint editor defect (below), fixed in `bfa655bf`; the Docker totals fix `ab2cf7bf` was added at the owner's request. Signed RC3 built (run 47035289542, `ab2cf7bf`) and installed: **RC3 blocked** by Blueprint editor defects (below), fixed in `7db5ceab` and validated. Signed RC4 built (run 47047711112, `982617f4`), verified and installed: **RC4 blocked** by Blueprint defects (below), fixed in `09760c7d`, `1430e37c` and `273ee4ec`, and validated. Signed RC5 built (run 47264767959, `c9b320fd`) verified and installed: **RC5 blocked** by defects older than Build 219 in how the Local Agent is stopped, restored and shown (below), fixed in `681ce280` and `15f4306f` and validated. Signed RC6 built (run 47318827275, `2cd6e7d6`) verified and installed: **RC6 blocked** by what Agent Control, the Blueprint review, Home and Sharing said (below), fixed in `e0bd3ac5` and `fe08ca34` and validated. Signed RC7 built (run 47389353046, `a1604722`) and verified and installed: **RC7 blocked** by what Agent Control, Home, Sharing and My Servers showed (below), fixed in `a2af6870` and validated. Signed RC8 built (run 47418940466, `668b5385`) verified and installed: **RC8 blocked** by Home's Agent tile (below), fixed in `bec054f4` and validated. Signed RC9 built (run 48144910181, `f992e530`), verified, installed and accepted on the owner's PC with no findings: **ready for publication**, waiting for "🚀 publish". |
 
 ## Repository
 
@@ -1069,6 +1069,50 @@ green: static validation, RC validation (454/454 on Linux), Windows (signed), Li
 
 Acceptance should cover the RC8 finding (Home's Agent tile after launch and after a switch,
 without opening Agent Control) and repeat the RC7 checks.
+
+## RC9 acceptance on the owner's PC (2026-12-09, after "confirmed")
+
+Installed over RC8 with AnxHost Setup (Repair, in place). Before it, settings and server data
+were backed up to `%LOCALAPPDATA%\AnxHost-RC-backupsefore-build219-rc9-20261209-221912`
+(15,674 files, 0 failed). 705 of 705 config files were present afterwards; only runtime
+records changed (AnxNet host state, audit log, session, startup-recovery record, security
+and alert records, Agent process record). The installed program's signature is valid, its
+`app.asar` reports Build 219 and contains the Home fix, the Helper task is running with no
+time limit and 3 restarts, and the Agent reports `2.0-build219` with the same device ID,
+Agent ID and credential fingerprint. Setup said "Stopped the Helper (no servers were
+running)" and ended with "Build 219 · Helper running"; the Agent's log has the graceful
+shutdown, started and completed. Nothing was installed, deployed or accepted on any computer.
+
+**The RC8 finding passed:** right after launch, without opening Agent Control, Home's Agent
+tile read Anxlab's Agent ("Connected · Agent 2.0 Build 218"). After a switch to Windows
+Desktop it read "Checking... / Waiting for a reply", then "Connected · Agent 2.0 Build 219";
+switching back to Anxlab showed "Checking..." and then Build 218 again.
+
+**Every RC7 check passed again:**
+
+1. After a switch, Agent Control showed "Checking..." with no Compatibility card, then this
+   PC's own reply (Build 219).
+2. Stop: controls disabled while it ran, then "Stopped" with the readings "Unavailable".
+   Start: every field "Checking...", then "Running" (uptime 4 s).
+3. Home and Sharing said "2 active" for Anxlab's two Playit tunnels.
+4. Home showed Docker "20 / 23" without opening Docker.
+5. My Servers' Start, Refresh and Create Server never dimmed across 8 screenshots (~14 s).
+6. This PC's Agent showed its CPU use (19.6%).
+
+Also checked: the Blueprint wizard up to Review for Anxlab (cancelled; the review named
+Build 218, the EULA approval, 7 servers and 23 containers left alone, and who can connect),
+Docker (20, 3, 82, 13), Sharing, Computers, AnxRP's Overview, Console, Files, Backups and
+Settings tabs, Add Server, Files, Terminal, Backups, Activity, Security, search, and closing
+to the tray and reopening (same renderer process, same page, no splash).
+
+The desktop log has 11 errors since the install: requests to the offline VPS's tunnel
+(127.0.0.1:47132), and requests to this PC's Agent during the 8 s of the deliberate
+Stop/Start. Nothing else.
+
+Seen, not changed (as in RC8): Node health moves between Warning and Degraded with repeated
+Activity alerts; Add Server's download list still shows two old failed installs. Not verified
+for real: Restore AnxHost Helper, and "servers saved" with a server running (no server runs
+on this PC).
 
 ## Deferred, honestly
 
