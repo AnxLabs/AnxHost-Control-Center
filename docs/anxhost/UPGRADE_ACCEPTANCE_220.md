@@ -114,3 +114,31 @@ Windows' firewall question for the server's Java on top of Setup; without it the
 click is dropped was not proven.
 
 Still open, as for RC1: P6's button in the app and P7 need a signed-in owner.
+
+### Result on RC2, on the owner's PC (2026-12-12)
+
+The owner replied `confirmed`, approved the Windows prompt and was already signed in. No server
+was running on this PC. The app's and the Agent's data were copied first (723 files, all matching).
+
+| Case | Result |
+| --- | --- |
+| Update 219 to RC2 | Pass: every step and percentage showed. Last screen: "Build 220 · Helper running" |
+| Data | Pass: no file missing. Only the Agent's process record changed. Same device ID and credential |
+| Program files | 625 of 625 validly signed |
+| P6 Restore AnxHost Helper | The button works: the Helper ran again, with no approval needed. **But the offer was easy to miss** (issue 1 below). The failed Setup was simulated: the task was stopped and Setup's marker written by hand |
+| P7 Helper stopped | Agent Control said so, and Start Agent worked. **Computers showed nothing:** its notice needs this PC's Agent in the computer list, and the owner's list doesn't have it. Adding it would have changed the owner's settings, so only `recovery-advisor-smoke` covers the notice |
+
+The app's pages were then used one by one (read-only for Anxlab and the VPS). Found, and fixed
+after RC2:
+
+1. The Restore AnxHost Helper offer was only in Activity, below 17 older pinned alerts, and still
+   offered the restore after the Helper ran. It is now on Home under "Needs attention", and it goes away.
+2. Activity said the VPS was "back online" today, while it was offline. Saved events that had expired
+   or been cleared came back at the next launch with the launch's time.
+3. Fleet health's "Recent jobs: 100 succeeded of 278" read as 178 failures. Only the newest 100 are read.
+4. Settings > About showed the development-only Routing Diagnostics panel to the owner.
+5. The Blueprints page still said "on one computer".
+6. The Routes dialog's title and description were squeezed side by side (Share had the same layout).
+
+`acceptance-fixes-ui-qa` A15 and A23 to A25 fail on RC2's code for issues 1, 2, 4 and 6. Issues 3
+(A25) and 5 are wording.

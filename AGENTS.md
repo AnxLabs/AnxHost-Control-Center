@@ -1839,6 +1839,24 @@ Use this section to accumulate verified project knowledge over time. Add entries
   - When a Sandbox restarts, it repeats its logon command. Guard the bench against replay,
     or it silently reinstalls the old build.
 
+### 2026-12-12 — Build 220 RC2 acceptance: things only a used installation shows
+
+- **Problem:** On the owner's PC, the Restore AnxHost Helper offer could not be found, Activity
+  said an offline computer was "back online" today, and a development panel was visible.
+- **Cause:**
+  - The offer's check (A15) looked for it in the saved list. On a real installation it sat below
+    17 older pinned alerts.
+  - Events mirrored from a journal were stamped with the time of the sync. Once expired, evicted or
+    cleared, they were "new" again at the next launch.
+  - Two rules set `hidden` on the same panel (permission, and development build). The last one to run won.
+- **Resolution:** The offer is on Home and ends with the restore. Mirrored events keep their own time
+  and are shown once. One function decides about the panel. `acceptance-fixes-ui-qa` A15, A23 to A25.
+- **Lesson:**
+  - Check that a notice can be seen with a full history, not only that it exists, and that it goes
+    away once it is dealt with.
+  - Something copied from a log needs the log's time, and a record that it was already shown.
+  - When two conditions control one element, combine them in one place.
+
 ## Future Improvements
 
 Keep optional ideas separate from active work. An item in this list is not authorization to implement it.

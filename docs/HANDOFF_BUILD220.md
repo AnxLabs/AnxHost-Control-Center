@@ -198,3 +198,21 @@ there, from a user folder with an accent; nothing needs an RC3. Results:
 
 **Next gate:** the owner's separate `confirmed` to install RC2 over the app on this PC. There,
 P6's button and P7 are tested with the owner signed in.
+
+### RC2 on the owner's PC (2026-12-12)
+
+The owner replied `confirmed`. RC2 replaced Build 219 with all data kept and is the installed app
+now. The walkthrough of the app found six issues, so **RC2 is not for publication**. They are
+fixed locally, with checks that fail on RC2's code. Details: `docs/anxhost/UPGRADE_ACCEPTANCE_220.md`.
+
+- Backup from before the update: `C:\Users\anjor\AnxHost-backups\pre-build220-rc2-20261212-130448`.
+- Anxlab and the VPS were only read. Their Agents are still on Build 218.
+- Validation of the fixes: `rc:validate` 459 of 459. `qa:release` 162 of 162, in two parts: it
+  stopped at check 159 because the new A15 replaced only one of the two status channels in the
+  app. A15 was corrected and the last four checks were run on their own. No app code changed in between.
+- A2 in the same file failed 2 of 4 full runs: it counted dashboard reads in a fixed 7 seconds. It
+  now waits for the second read. In 5 alternating A2-only runs the fixed code passed 5 of 5 and
+  RC2's code 3 of 5 (its two failures were a page reload timing out).
+
+**Next gate:** the owner's approval to push the fixes to `dev` and build a signed RC3 (no
+publishing). Then acceptance again, with a new `confirmed` before any install.
