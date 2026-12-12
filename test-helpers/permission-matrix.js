@@ -458,7 +458,7 @@ const IPC_FAMILIES = [
       // deployment records. Export writes the sanitized definition to a file
       // the user picks, like marketplace:exportCatalog.
       "blueprints:list", "blueprints:get", "blueprints:plan", "blueprints:listDeployments",
-      "blueprints:getDeployment", "blueprints:export",
+      "blueprints:getDeployment", "blueprints:compareDeployment", "blueprints:export",
     ],
   },
   {
@@ -469,13 +469,13 @@ const IPC_FAMILIES = [
     channels: [
       "marketplace:importCommunityTemplate", "marketplace:installTemplate", "marketplace:installPack",
       "marketplace:updateSteamServer", "marketplace:openManualDownloadPage", "marketplace:importManualDownloadFile",
-      "marketplace:resumeManualInstall", "marketplace:cancelDownload", "marketplace:retryDownload", "marketplace:chooseApplicationFile",
+      "marketplace:resumeManualInstall", "marketplace:clearFinishedDownloads", "marketplace:cancelDownload", "marketplace:retryDownload", "marketplace:chooseApplicationFile",
       // Build 219 Blueprints: library changes, deployment (which installs
       // through marketplace:installTemplate's path), clean-up of servers a
       // deployment created, and the one-time read of generated credentials.
       "blueprints:save", "blueprints:duplicate", "blueprints:rename", "blueprints:delete", "blueprints:import",
       "blueprints:createFromServers", "blueprints:deploy", "blueprints:retryDeployment", "blueprints:cancelDeployment",
-      "blueprints:removeDeployment", "blueprints:takeCredentials",
+      "blueprints:removeDeployment", "blueprints:applyDeploymentChanges", "blueprints:takeCredentials",
     ],
   },
   {

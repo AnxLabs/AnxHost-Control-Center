@@ -305,3 +305,90 @@
   overflow-wrap: anywhere;
   user-select: all;
 }
+
+/* Build 220: a computer per service, and comparing with the Blueprint. */
+:root[data-shell="ahx"] .blueprint-wizard__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ahx-space-3);
+  min-width: 0;
+}
+
+:root[data-shell="ahx"] .blueprint-wizard__placement {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ahx-space-3);
+  min-width: 0;
+  margin: 0;
+  padding: var(--ahx-space-3) var(--ahx-space-4);
+  border: var(--ahx-border-width) solid var(--ahx-border-subtle);
+  border-radius: var(--ahx-radius-md);
+}
+
+:root[data-shell="ahx"] .blueprint-wizard__placement[hidden] {
+  display: none;
+}
+
+:root[data-shell="ahx"] .blueprint-wizard__placement legend {
+  padding: 0 var(--ahx-space-1);
+  font-weight: var(--ahx-weight-semibold);
+}
+
+:root[data-shell="ahx"] .blueprint-deployment__changed {
+  margin: 0;
+  color: var(--ahx-warning);
+  font-size: var(--ahx-text-sm);
+}
+
+:root[data-shell="ahx"] .blueprint-compare__summary {
+  margin: 0;
+  font-weight: var(--ahx-weight-semibold);
+}
+
+:root[data-shell="ahx"] .blueprint-compare__service {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ahx-space-2);
+  padding: var(--ahx-space-3) var(--ahx-space-4);
+  border: var(--ahx-border-width) solid var(--ahx-border-subtle);
+  border-radius: var(--ahx-radius-md);
+}
+
+:root[data-shell="ahx"] .blueprint-compare__service h3,
+:root[data-shell="ahx"] .blueprint-compare__service p {
+  margin: 0;
+}
+
+:root[data-shell="ahx"] .blueprint-compare__change {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ahx-space-2);
+  padding: var(--ahx-space-2) var(--ahx-space-3);
+  border-radius: var(--ahx-radius-sm);
+  background: var(--ahx-surface-1);
+  font-size: var(--ahx-text-sm);
+}
+
+:root[data-shell="ahx"] label.blueprint-compare__change {
+  cursor: pointer;
+}
+
+:root[data-shell="ahx"] .blueprint-compare__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+:root[data-shell="ahx"] .blueprint-compare__kind {
+  color: var(--ahx-text-secondary);
+}
+
+:root[data-shell="ahx"] .blueprint-compare__note {
+  color: var(--ahx-warning);
+}
+
+:root[data-shell="ahx"] .blueprint-compare__impact dd {
+  white-space: pre-line;
+}

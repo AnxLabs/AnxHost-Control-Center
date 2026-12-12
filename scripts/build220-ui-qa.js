@@ -12,6 +12,14 @@
 //   H3 a background check doesn't rebuild rows whose content is the same
 //   H4 Home names a failed server on a computer that isn't selected
 //   H5 the panel fits at 1280 and 760 px; no text is cut off
+//   P1 Blueprints: a computer per service; nothing is preselected; the review
+//      and the result name the computer of each service; each install went to
+//      the computer chosen for it
+//   P2 comparing finds what changed in the Blueprint and on the servers, shows
+//      a server's own change without choosing it, and changes nothing
+//   P3 applying changes only what was chosen; a new service goes through the
+//      normal review on the chosen computer
+//   P4 the wizard and the comparison fit at 1280 and 900 px
 // Set BUILD220_QA_SHOTS=<dir> to keep screenshots.
 // Usage: node scripts/build220-ui-qa.js
 
@@ -180,6 +188,169 @@ async function main() {
     rented.state.routes["/api/v1/instances"] = (request, send) => send(500, { error: { code: "LIST_FAILED", message: "List failed." } });
     const none = await page.evaluate(async () => ({ answer: await confirmUpdateAllAgents(), message: agentControlMessage.textContent, open: Boolean(document.querySelector('.app-modal[aria-label^="Update the Agent"]')) }));
     check("U3", !none.answer && !none.open && !/QA Computer/.test(none.message) && /No Agent can be updated now\./.test(none.message) && /Rented server: AnxHost couldn't read this computer's servers/.test(none.message), `a server list that can't be read is not taken as empty (${none.message})`);
+
+    // ---------------------------------------------------------------- P1-P4
+    delete rented.state.routes["/api/v1/instances"];
+    await qa.setViewport(1280, 800);
+    const servicePath = path.resolve(__dirname, "..", "src", "services", "blueprintService.js");
+    // Only the calls that reach a computer are replaced.
+    const blueprintId = await evaluateMain(app, async (_electron, target) => {
+      const blueprints = process.mainModule.require(target);
+      const computer = (name) => ({ name, instances: [], containers: [], schedules: [] });
+      const fake = global.__fleetQa = { attic: computer("Attic PC"), rented: computer("Rented server"), installs: [], updates: [] };
+      blueprints.configureBlueprintService({ overrides: {
+        getExecutionTarget: (nodeId) => ({ type: "agent", nodeId, config: { nodeId } }),
+        getAgentHealth: async () => ({ mode: "read-write", identity: { platform: "linux", architecture: "x64", agentArtifactVersion: "2.1-build220" } }),
+        getAgentSystem: async () => ({ cpu: { cores: 8 }, memory: { total: 32 * 1024 ** 3, available: 24 * 1024 ** 3 }, disk: { free: 200 * 1024 ** 3 } }),
+        listInstances: async ({ nodeId }) => ({ instances: structuredClone(fake[nodeId].instances) }),
+        getDockerSnapshot: async ({ nodeId }) => ({ capabilities: { running: true }, containers: structuredClone(fake[nodeId].containers) }),
+        getInstallPlanPreview: async () => ({ dependencies: { checked: true, ok: true, dependencies: [] } }),
+        installTemplate: async ({ nodeId, templateId, options }) => {
+          fake.installs.push([nodeId, options.id]);
+          if (templateId !== "minecraft-paper") {
+            fake[nodeId].containers.push({ name: options.id, state: "running", ports: (options.ports || []).map((port) => ({ hostPort: port })) });
+            return { container: { name: options.id } };
+          }
+          const memory = options.memory || "2G";
+          fake[nodeId].instances.push({ id: options.id, displayName: options.name, templateId, state: "Stopped", ports: options.ports, memoryLimit: memory, args: [`-Xmx${memory}`, "-jar", "server.jar"], minecraftVersion: "1.21.4" });
+          return { instance: { id: options.id } };
+        },
+        saveBackupSchedule: async ({ nodeId, ...schedule }) => { fake[nodeId].schedules = [{ keepLast: 10, maxAgeDays: 30, ...schedule }]; },
+        listBackupSchedules: async ({ nodeId }) => ({ schedules: structuredClone(fake[nodeId].schedules) }),
+        updateInstance: async (id, { expectedConfig, ...changes }, { nodeId }) => { void expectedConfig; fake.updates.push([nodeId, id, changes.memoryLimit]); Object.assign(fake[nodeId].instances.find((entry) => entry.id === id), changes); },
+      } });
+      const saved = await blueprints.saveBlueprint({ format: "anxhost.blueprint", formatVersion: 1, version: "1.0.0", name: "Two homes", services: [
+        { key: "db", name: "Database", templateId: "postgresql", ports: [5432] },
+        { key: "lobby", name: "Lobby", templateId: "minecraft-paper", ports: [25565], memory: "2G", dependsOn: ["db"] },
+        { key: "survival", name: "Survival", templateId: "minecraft-paper", ports: [25566], memory: "2G", backup: { enabled: true, type: "world", intervalHours: 6, keepLast: 5 } },
+      ] });
+      return saved.id;
+    }, servicePath);
+    const fleetFake = () => evaluateMain(app, () => structuredClone(global.__fleetQa));
+    const wizard = page.locator('[data-testid="blueprints-deploy-wizard"]');
+    const compareDialog = page.locator('[data-testid="blueprints-compare"]');
+    const next = () => wizard.locator('[data-blueprint-action="wizard-next"]').click();
+    const approveWizard = async () => {
+      await next();
+      const licence = wizard.locator('label:has-text("Minecraft End User License Agreement") input');
+      // Ticked for the stand-in installer only; nothing is downloaded.
+      if (await licence.isVisible().catch(() => false)) await licence.check();
+      await next();
+      const text = await wizard.locator(".blueprint-wizard__impact").innerText();
+      await wizard.locator("[data-blueprint-acknowledge]").check();
+      await wizard.locator('[data-blueprint-action="deploy-confirm"]').click();
+      await wizard.waitFor({ state: "detached", timeout: 15000 });
+      return text;
+    };
+    const card = page.locator('[data-testid="blueprints-deployment"]').filter({ hasText: "Two homes" });
+    const cardState = (label) => waitFor(page, (wanted) => [...document.querySelectorAll('[data-testid="blueprints-deployment"]')].some((entry) => entry.textContent.includes("Two homes") && entry.querySelector(".blueprint-card__header .ahx-status").textContent === wanted), label, `deployment ${label}`);
+    const layout = async (selector, width) => {
+      await qa.setViewport(width, 720);
+      await page.waitForTimeout(250);
+      return page.evaluate((target) => {
+        const dialog = document.querySelector(target);
+        const box = dialog.getBoundingClientRect();
+        return [...dialog.querySelectorAll("button, select, input, strong, span, p, dd, legend")].filter((item) => {
+          const own = item.getBoundingClientRect();
+          return own.width > 0 && (own.right > box.right + 1 || own.left < box.left - 1);
+        }).map((item) => item.textContent.trim().slice(0, 40) || item.tagName).concat(box.right > innerWidth + 1 || box.bottom > innerHeight + 1 ? ["the dialog itself"] : []);
+      }, selector);
+    };
+
+    await page.evaluate(() => window.showPage("blueprints"));
+    await page.locator(`[data-testid="blueprints-card"][data-blueprint-id="${blueprintId}"] [data-blueprint-action="deploy"]`).click();
+    await wizard.waitFor({ state: "visible", timeout: 10000 });
+    const hiddenFirst = await wizard.locator("[data-blueprint-placement]").first().isVisible();
+    await wizard.locator('input[value="each-service"]').check();
+    const placements = await wizard.locator("[data-blueprint-placement]").evaluateAll((selects) => selects.map((select) => [select.dataset.blueprintPlacement, select.value, [...select.options].map((option) => option.textContent).join("|")]));
+    await wizard.locator('[data-blueprint-placement="db"]').selectOption("attic");
+    await wizard.locator('[data-blueprint-placement="lobby"]').selectOption("rented");
+    await next();
+    const held = await page.evaluate(() => document.activeElement?.dataset.blueprintPlacement || "");
+    check("P1", !hiddenFirst && placements.length === 3 && placements.every(([, value, options]) => value === "" && /Attic PC\|Rented server/.test(options) && !/Windows Desktop|This PC/.test(options)) && held === "survival", `each service asks for a computer and none is suggested; one without (${held}) holds the review`);
+    for (const width of [900, 1280]) {
+      const cut = await layout('[data-testid="blueprints-deploy-wizard"]', width);
+      check("P4", !cut.length, `choosing computers fits at ${width} px (${cut.join(", ") || "nothing cut off"})`);
+    }
+    await shot(page, "p1-placement");
+    await wizard.locator('[data-blueprint-placement="survival"]').selectOption("attic");
+    await next();
+    await waitFor(page, () => Boolean(document.querySelector(".blueprint-wizard__plan-steps")), null, "the review");
+    const review = await page.evaluate(() => ({
+      computers: [...document.querySelectorAll(".blueprint-wizard__computer-facts")].map((list) => [list.dataset.blueprintComputer, list.innerText.replace(/\s+/g, " ")]),
+      steps: [...document.querySelectorAll(".blueprint-wizard__plan-steps > li > strong")].map((item) => item.textContent),
+      crossing: document.querySelector('[data-finding-code="CROSS_COMPUTER_DEPENDENCY"]')?.innerText || "",
+    }));
+    check("P1", review.computers.length === 2 && /Attic PC Runs Database, Survival/i.test(review.computers.map(([, text]) => text).join(" ")) && /Rented server Runs Lobby/i.test(review.computers.map(([, text]) => text).join(" ")), `the review shows both computers (${review.computers.map(([, text]) => text.slice(0, 60)).join(" / ")})`);
+    check("P1", review.steps.join(", ") === "Database on Attic PC, Lobby on Rented server, Survival on Attic PC" && /doesn't connect them/.test(review.crossing), `in order: ${review.steps.join(", ")}; ${review.crossing.split("\n")[0]}`);
+    for (const width of [900, 1280]) {
+      const cut = await layout('[data-testid="blueprints-deploy-wizard"]', width);
+      check("P4", !cut.length, `the review fits at ${width} px (${cut.join(", ") || "nothing cut off"})`);
+    }
+    await shot(page, "p1-review");
+    const impact = await approveWizard();
+    await cardState("Deployed");
+    const cardText = await card.innerText();
+    const installs = (await fleetFake()).installs;
+    check("P1", JSON.stringify(installs) === '[["attic","database"],["rented","lobby"],["attic","survival"]]' && /Database \(Attic PC\) → Lobby \(Rented server\)/.test(impact) && /on Rented server · server "lobby"/.test(cardText), `installed on ${installs.map(([node, id]) => `${node}: ${id}`).join(", ")}`);
+
+    // Someone changes Survival's memory; the Blueprint gets more memory for
+    // Lobby, another backup interval, another port and a new service.
+    await evaluateMain(app, async (_electron, [target, id]) => {
+      const survival = global.__fleetQa.attic.instances[0];
+      Object.assign(survival, { memoryLimit: "6G", args: ["-Xmx6G", "-jar", "server.jar"] });
+      const blueprints = process.mainModule.require(target);
+      const { requirements, ...document } = blueprints.getBlueprint(id);
+      void requirements;
+      document.services.find((service) => service.key === "lobby").memory = "4G";
+      document.services.find((service) => service.key === "lobby").ports = [25570];
+      document.services.find((service) => service.key === "survival").backup.intervalHours = 12;
+      document.services.push({ key: "creative", name: "Creative", templateId: "minecraft-paper", ports: [25580], memory: "2G" });
+      await blueprints.saveBlueprint(document);
+    }, [servicePath, blueprintId]);
+    await page.evaluate(() => window.AnxBlueprintsPage.refresh());
+    await waitFor(page, () => Boolean(document.querySelector(".blueprint-deployment__changed")), null, "the changed note");
+    const beforeCompare = JSON.stringify(await fleetFake());
+    await card.locator('[data-blueprint-action="compare"]').click();
+    await waitFor(page, () => Boolean(document.querySelector("[data-compare-change]")), null, "the comparison");
+    const compared = await page.evaluate(() => ({
+      text: document.querySelector('[data-testid="blueprints-compare"]').innerText,
+      rows: Object.fromEntries([...document.querySelectorAll("[data-compare-change]")].map((row) => [row.dataset.compareChange, { text: row.innerText, box: row.querySelector("input")?.checked ?? null }])),
+    }));
+    check("P2", /^5 differences found\. Nothing has been changed\.$/m.test(compared.text) && /Deployed from revision 1\. The Blueprint is now at revision 2\./.test(compared.text), "the heading counts the differences and names both revisions");
+    check("P2", compared.rows["lobby:memory"].box === true && /2 GB → 4 GB/.test(compared.rows["lobby:memory"].text) && compared.rows["lobby:ports"].box === null && /You change this yourself/.test(compared.rows["lobby:ports"].text) && compared.rows["survival:backup"].box === true && compared.rows["creative:create"].box === true, "what AnxHost can apply is ticked; a port is only explained");
+    check("P2", compared.rows["survival:memory"].box === false && /changed on the server/.test(compared.rows["survival:memory"].text), "memory somebody set on the server is shown and not ticked");
+    check("P2", JSON.stringify(await fleetFake()) === beforeCompare, "comparing changed nothing");
+    for (const width of [900, 1280]) {
+      const cut = await layout('[data-testid="blueprints-compare"]', width);
+      check("P4", !cut.length, `the comparison fits at ${width} px (${cut.join(", ") || "nothing cut off"})`);
+    }
+    await shot(page, "p2-compare");
+    await compareDialog.locator('[data-compare-change="survival:backup"] input').uncheck();
+    const compareNext = compareDialog.locator('[data-blueprint-action="compare-next"]');
+    await compareNext.click();
+    const heldCompare = await page.evaluate(() => document.activeElement?.dataset.comparePlacement || "");
+    await compareDialog.locator('[data-compare-placement="creative"]').selectOption("rented");
+    await compareNext.click();
+    const applyButton = compareDialog.locator('[data-blueprint-action="compare-apply"]');
+    const disabledFirst = await applyButton.isDisabled();
+    const approval = await compareDialog.innerText();
+    await shot(page, "p3-approve");
+    check("P3", heldCompare === "creative" && disabledFirst && /Lobby on Rented server: Memory, 2 GB → 4 GB/.test(approval) && /Creative on Rented server/.test(approval) && /3 other differences/.test(approval) && !/Survival on/.test(approval), "the review lists exactly what was chosen, and Apply waits for the tick");
+    await compareDialog.locator("[data-blueprint-acknowledge]").check();
+    await applyButton.click();
+    await wizard.waitFor({ state: "visible", timeout: 15000 });
+    await waitFor(page, () => Boolean(document.querySelector(".blueprint-wizard__plan-steps")), null, "the install review");
+    const midway = await fleetFake();
+    const installReview = await wizard.innerText();
+    check("P3", JSON.stringify(midway.updates) === '[["rented","lobby","4G"]]' && midway.attic.instances[0].memoryLimit === "6G" && midway.attic.schedules[0].intervalHours === 6 && midway.installs.length === 3, "only Lobby's memory was changed; nothing is installed yet");
+    check("P3", /Creative on Rented server/.test(installReview) && /wasn't checked/.test(installReview), "the new service opens the normal review; the finished computer isn't asked");
+    await shot(page, "p3-install-review");
+    await approveWizard();
+    await cardState("Deployed");
+    const finished = await fleetFake();
+    check("P3", JSON.stringify(finished.installs.slice(3)) === '[["rented","creative"]]', `then ${finished.installs.slice(3).map(([node, id]) => `${node}: ${id}`).join(", ")} is installed`);
+    await evaluateMain(app, (_electron, target) => process.mainModule.require(target).configureBlueprintService(), servicePath);
 
     const errors = qa.rendererErrors.filter((message) => !/ResizeObserver/.test(message));
     check("--", errors.length === 0, `no renderer errors (${errors.slice(0, 2).join("; ") || "none"})`);

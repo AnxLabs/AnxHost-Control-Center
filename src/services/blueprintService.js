@@ -19,11 +19,14 @@ const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 const model = require("../shared/blueprintModel");
-const { buildDeploymentPlan, serviceInstanceId } = require("../shared/blueprintPlan");
+const { argsWithMemory, describeDrift, revisionContent, serviceSettings } = require("../shared/blueprintDrift");
+const { serviceInstanceId } = require("../shared/blueprintPlan");
+const { MULTIPLE_NODE_ID, buildFleetPlan, deploymentNodeIds, hasWorkLeft, resolvePlacement, serviceNodeId, shareForComputer } = require("../shared/fleetPlan");
 
 const STORE_SCHEMA_VERSION = 1;
 const MAX_STORED_BLUEPRINTS = 200;
 const MAX_STORED_DEPLOYMENTS = 200;
+const MAX_REVISIONS_PER_BLUEPRINT = 50;
 const MAX_LOG_ENTRIES = 80;
 const TERMINAL_STATES = new Set(["succeeded", "partial", "failed", "cancelled", "interrupted"]);
 const ACTIVE_STATES = new Set(["running", "cancelling"]);
@@ -33,6 +36,7 @@ let configDirOverride = null;
 let depsOverride = {};
 let storeQueue = Promise.resolve();
 const running = new Map(); // deploymentId -> { cancelRequested }
+const applying = new Set(); // deploymentIds whose servers are being brought up to a revision
 const oneTimeCredentials = new Map(); // deploymentId -> [{ service, credentials }]
 
 function blueprintError(code, message, details = {}) {
@@ -61,6 +65,8 @@ function deps() {
     listInstances: (options) => require("./serviceRouter").listInstances(options),
     getDockerSnapshot: (options) => require("./serviceRouter").getDockerSnapshot(options),
     listDockerContainers: (options) => require("./serviceRouter").listDockerContainers(options),
+    listBackupSchedules: (options) => require("./serviceRouter").listBackupSchedules(options),
+    updateInstance: (instanceId, payload, options) => require("./serviceRouter").updateInstance(instanceId, payload, options),
     saveBackupSchedule: (payload) => require("./serviceRouter").saveBackupSchedule(payload),
     deleteInstance: (instanceId, options) => require("./serviceRouter").deleteInstance(instanceId, options),
     deleteDockerContainer: (name, options) => require("./serviceRouter").deleteDockerContainer(name, options),
@@ -83,6 +89,7 @@ function configureBlueprintService({ configDir = null, overrides = {} } = {}) {
   configDirOverride = configDir;
   depsOverride = overrides || {};
   running.clear();
+  applying.clear();
   oneTimeCredentials.clear();
   storeQueue = Promise.resolve();
 }
@@ -97,6 +104,10 @@ function blueprintsPath() {
 
 function deploymentsPath() {
   return path.join(configDir(), "blueprint-deployments.json");
+}
+
+function revisionsPath() {
+  return path.join(configDir(), "blueprint-revisions.json");
 }
 
 function readStore(filePath, key) {
@@ -186,16 +197,70 @@ function describe(blueprint, catalog) {
   };
 }
 
+// --- Revisions -----------------------------------------------------------
+//
+// A revision is a numbered version of what a Blueprint installs. The numbers
+// are this library's own and live beside it, never in the Blueprint file, so
+// the file format is unchanged and an older AnxHost still reads everything.
+// Only a short fingerprint is stored; a deployment keeps its own full copy.
+
+function revisionFingerprint(blueprint) {
+  return crypto.createHash("sha256").update(revisionContent(blueprint)).digest("hex").slice(0, 16);
+}
+
+// Two Blueprints can get the same id, one after the other (delete "Web", make
+// another "Web"). When it was created tells them apart.
+function isSameBlueprint(left, right) {
+  return left?.id === right?.id && (left?.createdAt || null) === (right?.createdAt || null);
+}
+
+function findRevision(entries, blueprint) {
+  const fingerprint = revisionFingerprint(blueprint);
+  const own = entries.filter((entry) => entry.blueprintId === blueprint.id && (entry.createdAt || null) === (blueprint.createdAt || null));
+  return { own, fingerprint, match: own.filter((entry) => entry.fingerprint === fingerprint).pop() || null };
+}
+
+// Inside withStore. Gives this content its number, adding one when it is new.
+// Going back to earlier content is a new revision too: it was a change.
+function recordRevision(blueprint, { previous = null } = {}) {
+  const entries = readStore(revisionsPath(), "revisions");
+  let changed = false;
+  const add = (definition, at) => {
+    const { own, fingerprint } = findRevision(entries, definition);
+    const latest = own[own.length - 1];
+    if (latest?.fingerprint === fingerprint) return latest;
+    const entry = { blueprintId: definition.id, createdAt: definition.createdAt || null, number: (latest?.number || 0) + 1, fingerprint, at, services: definition.services.length };
+    entries.push(entry);
+    changed = true;
+    return entry;
+  };
+  // A Blueprint from before revisions existed: what it was is revision 1.
+  if (previous && !findRevision(entries, previous).own.length) add(previous, previous.updatedAt || previous.createdAt || deps().now().toISOString());
+  const current = add(blueprint, deps().now().toISOString());
+  const mine = entries.filter((entry) => entry.blueprintId === blueprint.id);
+  const dropped = new Set(mine.slice(0, Math.max(0, mine.length - MAX_REVISIONS_PER_BLUEPRINT)));
+  if (changed) writeStore(revisionsPath(), "revisions", entries.filter((entry) => !dropped.has(entry)));
+  return { number: current.number, fingerprint: current.fingerprint };
+}
+
+// For showing: never writes. A Blueprint nobody changed or deployed since
+// revisions exist is at revision 1.
+function describeRevision(blueprint, entries = readStore(revisionsPath(), "revisions")) {
+  const { own, fingerprint, match } = findRevision(entries, blueprint);
+  return { number: match?.number || (own.length ? null : 1), fingerprint, latest: own[own.length - 1]?.number || 1 };
+}
+
 // --- Library -------------------------------------------------------------
 
 function listBlueprints() {
   const catalog = catalogMap();
   const stored = readStore(blueprintsPath(), "blueprints");
+  const revisions = readStore(revisionsPath(), "revisions");
   const user = [];
   const invalid = [];
   for (const entry of stored) {
     const result = model.validateBlueprint(entry, { catalog });
-    if (result.ok) user.push(describe(result.blueprint, catalog));
+    if (result.ok) user.push({ ...describe(result.blueprint, catalog), revision: describeRevision(result.blueprint, revisions) });
     // A saved Blueprint that no longer validates (its template left the
     // catalog) is listed as unavailable, never dropped or rewritten.
     else invalid.push({ id: entry?.id || null, name: typeof entry?.name === "string" ? entry.name.slice(0, 80) : "Unnamed Blueprint", unavailable: true, errors: result.errors.slice(0, 5) });
@@ -280,9 +345,12 @@ function saveBlueprint(input = {}, { sourceKind = "user" } = {}) {
     };
     if (document.source?.kind === "builtin") document.source = { kind: "user" };
     const blueprint = assertValid(document, catalog);
+    const earlier = previous ? model.validateBlueprint(previous, { catalog }) : null;
     if (existingIndex >= 0) stored[existingIndex] = blueprint;
     else stored.push(blueprint);
     writeStore(blueprintsPath(), "blueprints", stored);
+    // The Blueprint is saved; a revision that can't be numbered mustn't undo that.
+    try { recordRevision(blueprint, { previous: earlier?.ok ? earlier.blueprint : null }); } catch {}
     return describe(blueprint, catalog);
   });
 }
@@ -308,6 +376,10 @@ function deleteBlueprint(id) {
     const next = stored.filter((entry) => entry?.id !== id);
     if (next.length === stored.length) throw blueprintError("BLUEPRINT_NOT_FOUND", "That Blueprint doesn't exist any more.");
     writeStore(blueprintsPath(), "blueprints", next);
+    try {
+      const revisions = readStore(revisionsPath(), "revisions");
+      if (revisions.some((entry) => entry.blueprintId === id)) writeStore(revisionsPath(), "revisions", revisions.filter((entry) => entry.blueprintId !== id));
+    } catch {}
     // Deployments keep their own snapshot of the Blueprint; servers are
     // untouched. Nothing else is deleted.
     return { deleted: id, deploymentsKept: readStore(deploymentsPath(), "deployments").filter((entry) => entry.blueprintId === id).length };
@@ -489,9 +561,10 @@ function planReviewKey(plan) {
   return crypto.createHash("sha256").update(JSON.stringify([
     plan.blueprintId,
     plan.computer.nodeId,
-    plan.steps.map((step) => [step.key, step.instanceId, step.templateId, step.ports, step.memory || null, step.dependsOn, step.autoStart === true, step.backup || null, step.done]),
+    plan.computers.map((computer) => computer.nodeId),
+    plan.steps.map((step) => [step.key, step.nodeId, step.instanceId, step.templateId, step.ports, step.memory || null, step.dependsOn, step.autoStart === true, step.backup || null, step.done]),
     [...plan.approvals].sort(),
-    plan.findings.filter((entry) => entry.code === "DEPENDENCY_MISSING").map((entry) => [entry.service, entry.missing]),
+    plan.findings.filter((entry) => entry.code === "DEPENDENCY_MISSING").map((entry) => [entry.nodeId || null, entry.service, entry.missing]),
   ])).digest("hex").slice(0, 32);
 }
 
@@ -501,17 +574,31 @@ function assertReviewed(plan, reviewKey) {
   }
 }
 
-async function planDeployment({ blueprintId, nodeId = null, deploymentId = null } = {}) {
+// placement: { serviceKey: nodeId } for a deployment across computers; without
+// it every service goes to nodeId. A retry always uses the computers its record
+// names: nothing is moved.
+async function planDeployment({ blueprintId, nodeId = null, placement = null, deploymentId = null } = {}) {
   const catalog = catalogMap();
   const blueprint = deploymentId ? deploymentBlueprint(deploymentId, catalog) : findBlueprint(String(blueprintId || ""), catalog);
   const deployment = deploymentId ? findDeployment(deploymentId) : null;
-  const targetNodeId = deployment ? deployment.nodeId : nodeId;
-  const facts = await collectFacts(blueprint, targetNodeId);
-  const plan = buildDeploymentPlan({
+  const resolved = resolvePlacement(blueprint, { placement, nodeId, deployment });
+  const computers = await Promise.all(resolved.nodeIds.map(async (id) => {
+    // A computer whose services are all in place isn't asked: it being off
+    // must not stop the others from being finished.
+    const idle = Boolean(deployment) && resolved.nodeIds.length > 1
+      && !deployment.services.some((service) => serviceNodeId(deployment, service) === id && hasWorkLeft(service));
+    return {
+      node: { id, name: deps().getNodeName(id), local: !id || id === "application-host" },
+      idle,
+      facts: idle ? null : await collectFacts(shareForComputer(blueprint, resolved.placement, id), id),
+    };
+  }));
+  const plan = buildFleetPlan({
     blueprint,
     catalog,
-    facts,
-    node: { id: targetNodeId, name: deps().getNodeName(targetNodeId), local: !targetNodeId || targetNodeId === "application-host" },
+    placement: resolved.placement,
+    missing: resolved.missing,
+    computers,
     deployment,
     activeDeployments: activeDeployments(),
   });
@@ -543,7 +630,14 @@ function publicDeployment(entry) {
 }
 
 function listDeployments() {
-  return { deployments: readDeployments().map(publicDeployment).sort((left, right) => String(right.createdAt).localeCompare(String(left.createdAt))) };
+  const library = new Map(readStore(blueprintsPath(), "blueprints").map((entry) => [entry.id, entry]));
+  const withChange = (entry) => {
+    const current = library.get(entry.blueprintId);
+    const deployed = entry.revision?.fingerprint || revisionFingerprint(entry.blueprint);
+    const changed = Boolean(current) && isSameBlueprint(current, entry.blueprint) && Array.isArray(current.services) && revisionFingerprint(current) !== deployed;
+    return { ...publicDeployment(entry), blueprintChanged: changed };
+  };
+  return { deployments: readDeployments().map(withChange).sort((left, right) => String(right.createdAt).localeCompare(String(left.createdAt))) };
 }
 
 function getDeployment(id) {
@@ -595,17 +689,19 @@ function validateApprovals(plan, approvals = {}, secrets = {}) {
   }
 }
 
-function createDeploymentRecord({ blueprint, plan, nodeId }) {
+function createDeploymentRecord({ blueprint, plan, revision }) {
   const now = deps().now().toISOString();
+  const definitions = new Map(blueprint.services.map((service) => [service.key, service]));
   return {
     id: `dep-${deps().randomId()}`,
     blueprintId: blueprint.id,
     blueprintName: blueprint.name,
     blueprintVersion: blueprint.version,
+    revision,
     // A snapshot of the definition as deployed (no secret values exist in
     // it). Editing or deleting the Blueprint later doesn't change this.
     blueprint: { ...blueprint, builtin: undefined, readOnly: undefined },
-    nodeId: nodeId || null,
+    nodeId: plan.computer.nodeId || null,
     nodeName: plan.computer.name,
     computer: plan.computer,
     state: "running",
@@ -621,8 +717,12 @@ function createDeploymentRecord({ blueprint, plan, nodeId }) {
       templateName: step.templateName,
       runtime: step.runtime,
       instanceId: step.instanceId,
+      nodeId: step.nodeId || null,
+      nodeName: step.nodeName,
       ports: step.ports,
       dependsOn: step.dependsOn,
+      // What AnxHost puts on the server, for comparing later.
+      settings: serviceSettings(definitions.get(step.key)),
       state: "pending",
       createdByDeployment: false,
       backup: step.backup ? { state: "pending", intervalHours: step.backup.intervalHours, type: step.backup.type } : null,
@@ -634,10 +734,10 @@ function createDeploymentRecord({ blueprint, plan, nodeId }) {
   };
 }
 
-async function deployBlueprint({ blueprintId, nodeId = null, approvals = {}, secrets = {}, reviewKey = undefined } = {}) {
+async function deployBlueprint({ blueprintId, nodeId = null, placement = null, approvals = {}, secrets = {}, reviewKey = undefined } = {}) {
   const catalog = catalogMap();
   const blueprint = findBlueprint(String(blueprintId || ""), catalog);
-  const plan = await planDeployment({ blueprintId: blueprint.id, nodeId });
+  const plan = await planDeployment({ blueprintId: blueprint.id, nodeId, placement });
   // The main process enforces the plan; the Review screen only shows it.
   if (!plan.canDeploy) {
     const first = plan.findings.find((entry) => entry.severity === "block");
@@ -648,10 +748,11 @@ async function deployBlueprint({ blueprintId, nodeId = null, approvals = {}, sec
   const record = await withStore(() => {
     const deployments = readDeployments();
     // Duplicate prevention: one active deployment per Blueprint and computer.
-    if (deployments.some((entry) => ACTIVE_STATES.has(entry.state) && entry.blueprintId === blueprint.id && entry.nodeId === (nodeId || null))) {
+    const targets = plan.computers.map((computer) => computer.nodeId || null);
+    if (deployments.some((entry) => ACTIVE_STATES.has(entry.state) && entry.blueprintId === blueprint.id && deploymentNodeIds(entry).some((id) => targets.includes(id)))) {
       throw blueprintError("DEPLOYMENT_IN_PROGRESS", "This Blueprint is already being deployed to that computer.");
     }
-    const created = createDeploymentRecord({ blueprint, plan, nodeId });
+    const created = createDeploymentRecord({ blueprint, plan, revision: recordRevision(blueprint) });
     logLine(created, `Deployment approved for ${plan.computer.name}.`);
     deployments.push(created);
     while (deployments.length > MAX_STORED_DEPLOYMENTS) {
@@ -671,6 +772,7 @@ async function retryDeployment({ deploymentId, approvals = {}, secrets = {}, rev
   if (ACTIVE_STATES.has(deployment.state) || running.has(deployment.id)) {
     throw blueprintError("DEPLOYMENT_IN_PROGRESS", "This deployment is still running.");
   }
+  if (applying.has(deployment.id)) throw blueprintError("DEPLOYMENT_IN_PROGRESS", "Changes are being applied to this deployment. Wait for them to finish.");
   if (deployment.state === "succeeded") throw blueprintError("DEPLOYMENT_COMPLETE", "Everything in this deployment is already installed.");
   const plan = await planDeployment({ deploymentId: deployment.id });
   if (!plan.canDeploy) {
@@ -682,7 +784,7 @@ async function retryDeployment({ deploymentId, approvals = {}, secrets = {}, rev
   const updated = await updateDeployment(deployment.id, (entry) => {
     // Checked again inside the store's queue: two retries can pass the check
     // above while both plans are being made.
-    if (ACTIVE_STATES.has(entry.state) || running.has(entry.id)) throw blueprintError("DEPLOYMENT_IN_PROGRESS", "This deployment is still running.");
+    if (ACTIVE_STATES.has(entry.state) || running.has(entry.id) || applying.has(entry.id)) throw blueprintError("DEPLOYMENT_IN_PROGRESS", "This deployment is still running.");
     entry.state = "running";
     entry.attempts = (entry.attempts || 1) + 1;
     entry.finishedAt = null;
@@ -778,11 +880,14 @@ async function runDeployment(id, { approvals = {}, secrets = {} }, handle) {
     if (!record) continue;
     if (handle.cancelRequested) break;
     const service = blueprint.services.find((entry) => entry.key === key);
+    // Every step below acts on this service's own computer.
+    const nodeId = serviceNodeId(initial, record);
+    const where = initial.nodeId === MULTIPLE_NODE_ID ? ` on ${record.nodeName || nodeId}` : "";
     const wantsBackups = Boolean(service.backup && service.backup.enabled !== false);
     if (record.state === "done") {
       // Installed by an earlier attempt: only a schedule that wasn't saved is
       // left to do.
-      if (wantsBackups && record.backup?.state === "pending") await saveServiceBackups(id, initial.nodeId, service, record.instanceId);
+      if (wantsBackups && record.backup?.state === "pending") await saveServiceBackups(id, nodeId, service, record.instanceId);
       continue;
     }
     const blockedBy = (service.dependsOn || []).find((dependency) => current.services.find((entry) => entry.key === dependency)?.state !== "done");
@@ -804,7 +909,7 @@ async function runDeployment(id, { approvals = {}, secrets = {} }, handle) {
     // existing server of the same template.
     let exists;
     try {
-      exists = Boolean(findWorkload(await readWorkloads(initial.nodeId, { docker: record.runtime === "docker" }), instanceId));
+      exists = Boolean(findWorkload(await readWorkloads(nodeId, { docker: record.runtime === "docker" }), instanceId));
     } catch (error) {
       await updateDeployment(id, (entry) => {
         const target = entry.services.find((item) => item.key === key);
@@ -840,7 +945,7 @@ async function runDeployment(id, { approvals = {}, secrets = {} }, handle) {
       // saved) and wrong once it is gone: nothing would be installed.
       if (!exists) target.installRun = (target.installRun || 0) + 1;
       installRun = target.installRun || 1;
-      logLine(entry, `Installing ${target.name} (${target.templateName}).`);
+      logLine(entry, `Installing ${target.name} (${target.templateName})${where}.`);
       return entry;
     });
     try {
@@ -861,7 +966,7 @@ async function runDeployment(id, { approvals = {}, secrets = {} }, handle) {
       for (const field of Object.keys(options)) if (options[field] === undefined) delete options[field];
       const result = await d.installTemplate({
         templateId: service.templateId,
-        nodeId: initial.nodeId || undefined,
+        nodeId: nodeId || undefined,
         // A replay of a finished install (app restarted after the install
         // but before this record saved) returns the earlier result instead
         // of installing twice.
@@ -879,10 +984,10 @@ async function runDeployment(id, { approvals = {}, secrets = {} }, handle) {
         target.state = "installed";
         target.instanceId = installedId;
         target.createdByDeployment = target.createdByDeployment || target.existedBefore === false;
-        logLine(entry, `${target.name} installed as ${installedId}.`);
+        logLine(entry, `${target.name} installed as ${installedId}${where}.`);
         return entry;
       });
-      if (wantsBackups) await saveServiceBackups(id, initial.nodeId, service, installedId);
+      if (wantsBackups) await saveServiceBackups(id, nodeId, service, installedId);
       await updateDeployment(id, (entry) => {
         const target = entry.services.find((item) => item.key === key);
         target.state = "done";
@@ -895,7 +1000,7 @@ async function runDeployment(id, { approvals = {}, secrets = {} }, handle) {
       // Marketplace reuses it on retry). Whether it was left behind is
       // checked, so clean-up knows what this deployment created. null means it
       // couldn't be checked; the deployment then keeps its claim on the name.
-      const leftBehind = await readWorkloads(initial.nodeId, { docker: record.runtime === "docker" })
+      const leftBehind = await readWorkloads(nodeId, { docker: record.runtime === "docker" })
         .then((workloads) => Boolean(findWorkload(workloads, instanceId)), () => null);
       await updateDeployment(id, (entry) => {
         const target = entry.services.find((item) => item.key === key);
@@ -909,7 +1014,7 @@ async function runDeployment(id, { approvals = {}, secrets = {} }, handle) {
           target.createdByDeployment = false;
           target.installAttempted = false;
         }
-        logLine(entry, `${target.name} failed: ${failure.message}`);
+        logLine(entry, `${target.name} failed${where}: ${failure.message}`);
         return entry;
       });
     }
@@ -960,6 +1065,202 @@ function recoverDeployments() {
   });
 }
 
+// --- Comparing a deployment with its Blueprint (220-D) --------------------
+
+// The Blueprint to compare with: the library's current one, or the
+// deployment's own copy when that Blueprint is gone or can't be used.
+function currentDefinition(deployment, catalog) {
+  try {
+    const current = findBlueprint(deployment.blueprintId, catalog);
+    if (isSameBlueprint(current, deployment.blueprint)) return { blueprint: current, source: "library" };
+  } catch {}
+  return { blueprint: deploymentBlueprint(deployment.id, catalog), source: "deployment" };
+}
+
+// One computer's servers, containers and backup schedules. Anything that
+// can't be read is marked, never returned as empty.
+async function readComputerForDrift(nodeId, { docker, schedules }) {
+  const d = deps();
+  const computer = { name: d.getNodeName(nodeId) || nodeId, known: false, dockerKnown: false, instances: [], containers: [], schedules: null };
+  await Promise.all([
+    readInstances(nodeId).then((instances) => { computer.instances = instances; computer.known = true; }).catch(() => {}),
+    docker ? d.getDockerSnapshot({ nodeId }).then((snapshot) => {
+      computer.dockerKnown = dockerAvailability(snapshot).available;
+      computer.containers = extractList(snapshot, "containers");
+    }).catch(() => {}) : null,
+    schedules ? d.listBackupSchedules({ nodeId }).then((result) => {
+      if (Array.isArray(result) || Array.isArray(result?.schedules)) computer.schedules = extractList(result, "schedules");
+    }).catch(() => {}) : null,
+  ]);
+  return computer;
+}
+
+// Reads only. `computers` is for applyDeploymentChanges, not for the window.
+async function readDrift(deployment) {
+  const catalog = catalogMap();
+  const { blueprint, source } = currentDefinition(deployment, catalog);
+  const nodeOf = (service) => serviceNodeId(deployment, service);
+  const wantsSchedule = new Set(blueprint.services.filter((service) => service.backup && service.backup.enabled !== false).map((service) => service.key));
+  const computers = Object.fromEntries(await Promise.all(deploymentNodeIds(deployment).filter(Boolean).map(async (nodeId) => {
+    const mine = deployment.services.filter((service) => nodeOf(service) === nodeId);
+    return [nodeId, await readComputerForDrift(nodeId, { docker: mine.some((service) => service.runtime === "docker"), schedules: mine.some((service) => wantsSchedule.has(service.key)) })];
+  })));
+  const drift = describeDrift({ deployment, blueprint, computers, serviceNodeId: nodeOf, templateName: (id) => catalog.get(id)?.displayName || id });
+  const latest = describeRevision(blueprint);
+  const deployedNumber = deployment.revision?.number || (revisionFingerprint(deployment.blueprint) === latest.fingerprint ? latest.number : null);
+  return {
+    blueprint,
+    catalog,
+    computers,
+    view: {
+      ...drift,
+      deploymentId: deployment.id,
+      blueprintName: blueprint.name,
+      source,
+      revision: {
+        deployed: deployedNumber,
+        current: source === "library" ? latest.number || latest.latest : deployedNumber,
+        // Content, not numbers: a deployment from before revisions has none.
+        upToDate: deployment.revision ? deployment.revision.fingerprint === latest.fingerprint : revisionFingerprint(deployment.blueprint) === latest.fingerprint,
+      },
+      computers: Object.entries(computers).map(([nodeId, computer]) => ({ nodeId, name: computer.name, known: computer.known })),
+      checkedAt: deps().now().toISOString(),
+      reviewKey: crypto.createHash("sha256").update(JSON.stringify([deployment.id, deployment.updatedAt, latest.fingerprint, drift.changes.map((change) => [change.id, change.from, change.to, change.kind])])).digest("hex").slice(0, 32),
+    },
+  };
+}
+
+async function compareDeployment(deploymentId) {
+  const deployment = findDeployment(String(deploymentId || ""));
+  if (ACTIVE_STATES.has(deployment.state) || running.has(deployment.id)) throw blueprintError("DEPLOYMENT_IN_PROGRESS", "Wait for this deployment to finish, then compare it.");
+  return (await readDrift(deployment)).view;
+}
+
+// Applies the differences the user picked from one comparison, and nothing
+// else. Backup schedules and memory are saved here; services to install are
+// only added to the deployment, for the normal review. The comparison is made
+// again first: if anything moved since the user looked, nothing is changed.
+async function applyDeploymentChanges({ deploymentId, selected = [], placement = {}, approvals = {}, reviewKey } = {}) {
+  const id = String(deploymentId || "");
+  const deployment = findDeployment(id);
+  if (approvals.acknowledged !== true) throw blueprintError("DEPLOYMENT_APPROVAL_REQUIRED", "Choose the changes and approve them first.");
+  if (ACTIVE_STATES.has(deployment.state) || running.has(id) || applying.has(id)) throw blueprintError("DEPLOYMENT_IN_PROGRESS", "This deployment is busy. Wait for it to finish.");
+  applying.add(id);
+  try {
+    const { blueprint, catalog, computers, view } = await readDrift(deployment);
+    if (reviewKey !== view.reviewKey) throw blueprintError("DEPLOYMENT_PLAN_CHANGED", "Something changed since you compared, so nothing was applied. Compare again.");
+    const chosen = view.changes.filter((change) => change.applicable && selected.includes(change.id));
+    if (!chosen.length || chosen.length !== new Set(selected).size) throw blueprintError("DEPLOYMENT_NOTHING_SELECTED", "Choose at least one change AnxHost can apply.");
+
+    const nodeIds = deploymentNodeIds(deployment).filter(Boolean);
+    const wanted = new Map(blueprint.services.map((service) => [service.key, service]));
+    const recorded = new Map(deployment.services.map((service) => [service.key, service]));
+    const placed = {};
+    for (const change of chosen.filter((entry) => entry.kind === "create" && !recorded.has(entry.service))) {
+      const target = placement?.[change.service] || (nodeIds.length === 1 ? nodeIds[0] : null);
+      if (!target || !nodeIds.includes(target)) throw blueprintError("DEPLOYMENT_PLACEMENT_REQUIRED", `Choose which computer runs ${wanted.get(change.service).name}.`);
+      placed[change.service] = target;
+    }
+    // A name that is taken would leave a service that can never install.
+    for (const change of chosen.filter((entry) => entry.kind === "create")) {
+      const record = recorded.get(change.service);
+      const installed = record && (record.state === "done" || record.state === "removed");
+      const instanceId = installed ? record.instanceId : serviceInstanceId(wanted.get(change.service));
+      const nodeId = record ? serviceNodeId(deployment, record) : placed[change.service];
+      const owner = deployment.services.find((entry) => entry.key !== change.service && entry.instanceId === instanceId && serviceNodeId(deployment, entry) === nodeId);
+      if (owner || findWorkload(computers[nodeId], instanceId)) {
+        throw blueprintError("DEPLOYMENT_NAME_TAKEN", `A server named "${instanceId}" already exists on ${computers[nodeId].name}. Rename ${wanted.get(change.service).name} in the Blueprint, then compare again. Nothing was changed.`);
+      }
+    }
+
+    const results = [];
+    for (const change of chosen.filter((entry) => entry.kind !== "create")) {
+      const record = recorded.get(change.service);
+      const nodeId = serviceNodeId(deployment, record);
+      const service = wanted.get(change.service);
+      try {
+        if (change.setting === "backup") {
+          const { intervalHours, type, keepLast, maxAgeDays } = service.backup;
+          const existing = (computers[nodeId].schedules || []).find((entry) => entry.instanceId === record.instanceId) || {};
+          await deps().saveBackupSchedule({ nodeId, instanceId: record.instanceId, enabled: true, type: type || "full", intervalHours, keepLast: keepLast || existing.keepLast || undefined, maxAgeDays: maxAgeDays || existing.maxAgeDays || undefined });
+        } else if (change.setting === "memory") {
+          const server = computers[nodeId].instances.find((entry) => entry.id === record.instanceId);
+          // expectedConfig: refused if someone saved other settings meanwhile.
+          await deps().updateInstance(record.instanceId, {
+            memoryLimit: service.memory,
+            args: argsWithMemory(server.args, service.memory),
+            expectedConfig: { args: server.args, memoryLimit: server.memoryLimit ?? null },
+          }, { nodeId });
+        }
+        results.push({ id: change.id, label: `${record.name}: ${change.label}`, ok: true });
+      } catch (error) {
+        results.push({ id: change.id, label: `${record.name}: ${change.label}`, ok: false, message: safeError(error).message });
+      }
+    }
+
+    const applied = new Set(results.filter((entry) => entry.ok).map((entry) => entry.id));
+    const creates = new Set(chosen.filter((entry) => entry.kind === "create").map((entry) => entry.service));
+    const revision = view.source === "library" ? await withStore(() => recordRevision(blueprint)) : deployment.revision || null;
+    const updated = await updateDeployment(id, (entry) => {
+      const before = new Map((entry.blueprint?.services || []).map((service) => [service.key, service]));
+      for (const service of entry.services) {
+        service.settings = service.settings || serviceSettings(before.get(service.key));
+        const definition = wanted.get(service.key);
+        if (applied.has(`${service.key}:memory`)) service.settings.memory = definition.memory;
+        if (applied.has(`${service.key}:backup`)) service.settings.backup = definition.backup;
+      }
+      const requirements = new Map(model.summarizeRequirements(blueprint, catalog).services.map((service) => [service.key, service]));
+      for (const key of creates) {
+        const definition = wanted.get(key);
+        const needs = requirements.get(key);
+        let service = entry.services.find((item) => item.key === key);
+        if (!service) {
+          service = { key, name: definition.name, instanceId: serviceInstanceId(definition), nodeId: placed[key], nodeName: computers[placed[key]].name, startedAt: null };
+          entry.services.push(service);
+        }
+        // Nothing was installed under the old name: follow the Blueprint's.
+        if (!["done", "removed"].includes(service.state)) Object.assign(service, { name: definition.name, instanceId: serviceInstanceId(definition) });
+        Object.assign(service, {
+          templateId: definition.templateId,
+          templateName: needs.templateName,
+          runtime: needs.runtime,
+          ports: needs.ports,
+          dependsOn: definition.dependsOn || [],
+          settings: serviceSettings(definition),
+          state: "pending",
+          createdByDeployment: false,
+          installAttempted: false,
+          backup: definition.backup && definition.backup.enabled !== false ? { state: "pending", intervalHours: definition.backup.intervalHours, type: definition.backup.type } : null,
+          error: null,
+          finishedAt: null,
+        });
+      }
+      // The deployment's own copy moves to this revision, without services the
+      // user didn't add: a retry must never install one of those.
+      const keys = new Set(entry.services.map((service) => service.key));
+      entry.blueprint = {
+        ...blueprint,
+        builtin: undefined,
+        readOnly: undefined,
+        services: blueprint.services.filter((service) => keys.has(service.key)).map((service) => ({ ...service, dependsOn: (service.dependsOn || []).filter((key) => keys.has(key)) })),
+      };
+      entry.blueprintName = blueprint.name;
+      entry.blueprintVersion = blueprint.version;
+      if (revision) entry.revision = revision;
+      if (creates.size) {
+        entry.state = "partial";
+        entry.finishedAt = null;
+      }
+      for (const result of results) logLine(entry, result.ok ? `${result.label} changed.` : `${result.label} wasn't changed: ${result.message}`);
+      if (creates.size) logLine(entry, `${[...creates].map((key) => entry.services.find((service) => service.key === key).name).join(", ")} added. Review and deploy to install.`);
+      return entry;
+    });
+    return { results, needsInstall: creates.size > 0, deployment: publicDeployment(updated) };
+  } finally {
+    applying.delete(id);
+  }
+}
+
 // Credentials an install generated (database passwords...) are returned once
 // and then forgotten. They were never written to disk.
 function takeDeploymentCredentials(deploymentId) {
@@ -974,6 +1275,7 @@ function takeDeploymentCredentials(deploymentId) {
 // before it). Docker volumes are kept. Running servers are not removed.
 async function removeDeployment({ deploymentId, removeCreated = false } = {}) {
   const deployment = findDeployment(String(deploymentId || ""));
+  if (applying.has(deployment.id)) throw blueprintError("DEPLOYMENT_IN_PROGRESS", "Changes are being applied to this deployment. Wait for them to finish.");
   if (ACTIVE_STATES.has(deployment.state) || running.has(deployment.id)) {
     throw blueprintError("DEPLOYMENT_IN_PROGRESS", "Cancel the deployment and wait for it to stop first.");
   }
@@ -983,17 +1285,18 @@ async function removeDeployment({ deploymentId, removeCreated = false } = {}) {
     const d = deps();
     for (const service of deployment.services) {
       if (!ownsInstance(service) || !service.instanceId) continue;
+      const nodeId = serviceNodeId(deployment, service);
       try {
         // Only remove what is actually there under the recorded name. When
         // that can't be checked, the record stays.
         const docker = service.runtime === "docker";
-        const workloads = await readWorkloads(deployment.nodeId, { docker, instances: !docker });
+        const workloads = await readWorkloads(nodeId, { docker, instances: !docker });
         const found = findWorkload({ instances: workloads.instances, containers: docker ? workloads.containers : [] }, service.instanceId);
         if (!found) continue;
         // Checked here because removing a container is "docker rm -f".
         if (isWorkloadRunning(found)) throw blueprintError("WORKLOAD_RUNNING", "It's running. Stop it first, then remove it.");
-        if (service.runtime === "docker") await d.deleteDockerContainer(service.instanceId, { nodeId: deployment.nodeId || undefined });
-        else await d.deleteInstance(service.instanceId, { nodeId: deployment.nodeId || undefined });
+        if (service.runtime === "docker") await d.deleteDockerContainer(service.instanceId, { nodeId: nodeId || undefined });
+        else await d.deleteInstance(service.instanceId, { nodeId: nodeId || undefined });
         removed.push(service.instanceId);
       } catch (error) {
         kept.push({ instanceId: service.instanceId, reason: safeError(error).message });
@@ -1038,6 +1341,8 @@ module.exports = {
   cancelDeployment,
   listDeployments,
   getDeployment,
+  compareDeployment,
+  applyDeploymentChanges,
   recoverDeployments,
   removeDeployment,
   takeDeploymentCredentials,
@@ -1045,6 +1350,6 @@ module.exports = {
     collectFacts,
     dockerAvailability,
     waitForRun: (id) => running.get(id)?.done || Promise.resolve(),
-    paths: () => ({ blueprints: blueprintsPath(), deployments: deploymentsPath() }),
+    paths: () => ({ blueprints: blueprintsPath(), deployments: deploymentsPath(), revisions: revisionsPath() }),
   },
 };

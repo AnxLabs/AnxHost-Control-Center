@@ -374,6 +374,7 @@
     "update-experience:smoke": "node scripts/update-experience-smoke.js",
     "node01-readiness:smoke": "node scripts/node01-readiness-smoke.js",
     "blueprint:smoke": "node scripts/blueprint-smoke.js",
+    "blueprint-fleet:smoke": "node scripts/blueprint-fleet-smoke.js",
     "relay-provider:smoke": "node scripts/relay-provider-smoke.js",
     "release-repository-fallback:smoke": "node scripts/release-repository-fallback-smoke.js",
     "template-author-display:smoke": "node scripts/template-author-display-smoke.js",

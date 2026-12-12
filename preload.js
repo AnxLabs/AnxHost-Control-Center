@@ -201,6 +201,8 @@ const desktopApi = {
     deploy: (payload = {}) => ipcRenderer.invoke("blueprints:deploy", payload),
     listDeployments: () => ipcRenderer.invoke("blueprints:listDeployments", {}),
     getDeployment: (deploymentId) => ipcRenderer.invoke("blueprints:getDeployment", { deploymentId }),
+    compareDeployment: (deploymentId) => ipcRenderer.invoke("blueprints:compareDeployment", { deploymentId }),
+    applyDeploymentChanges: (payload = {}) => ipcRenderer.invoke("blueprints:applyDeploymentChanges", payload),
     retryDeployment: (payload = {}) => ipcRenderer.invoke("blueprints:retryDeployment", payload),
     cancelDeployment: (deploymentId) => ipcRenderer.invoke("blueprints:cancelDeployment", { deploymentId }),
     removeDeployment: (payload = {}) => ipcRenderer.invoke("blueprints:removeDeployment", payload),

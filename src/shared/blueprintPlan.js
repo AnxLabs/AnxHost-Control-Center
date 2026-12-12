@@ -21,6 +21,8 @@ const { orderServices, serviceInstanceId, summarizeRequirements, slugifyBlueprin
 
 const SEVERITY_ORDER = Object.freeze({ block: 0, approve: 1, warn: 2, info: 3, ok: 4 });
 const DISK_HEADROOM_GB = 5;
+// What the Agent keeps when a schedule doesn't say (agent backupService).
+const DEFAULT_KEEP_LAST = 10;
 const GB = 1024 * 1024 * 1024;
 const MB = 1024 * 1024;
 
@@ -103,9 +105,10 @@ function buildDeploymentPlan({ blueprint, catalog, facts = {}, node = {}, deploy
   const computerName = node.name || identity.hostname || node.id || "this computer";
   // Servers this deployment created on an earlier attempt are its own: a
   // retry must not see their names and ports as conflicts.
-  const ownedIds = new Set((deployment?.services || [])
+  const ownedBy = new Map((deployment?.services || [])
     .filter((entry) => entry.instanceId && (entry.createdByDeployment || (entry.installAttempted && entry.existedBefore === false)))
-    .map((entry) => entry.instanceId));
+    .map((entry) => [entry.instanceId, entry.key]));
+  const ownedIds = new Set(ownedBy.keys());
 
   // Servers run on an Agent, and Add Server refuses the app's own entry for the
   // same reason. Installing there would create servers on the Local Agent
@@ -180,7 +183,7 @@ function buildDeploymentPlan({ blueprint, catalog, facts = {}, node = {}, deploy
     const earlier = finished.get(key);
     const instanceId = earlier?.instanceId || serviceInstanceId(original);
     const backup = service.backup && service.backup.enabled !== false ? service.backup : null;
-    const backupAction = backup ? `Back it up every ${backup.intervalHours} hour${backup.intervalHours === 1 ? "" : "s"} (${backup.type === "world" ? "world only" : "full"}, keep ${backup.keepLast || 7})` : null;
+    const backupAction = backup ? `Back it up every ${backup.intervalHours} hour${backup.intervalHours === 1 ? "" : "s"} (${backup.type === "world" ? "world only" : "full"}, keep ${backup.keepLast || DEFAULT_KEEP_LAST})` : null;
     const step = {
       key,
       name: service.name,
@@ -200,7 +203,9 @@ function buildDeploymentPlan({ blueprint, catalog, facts = {}, node = {}, deploy
       steps.push({ ...step, actions: [`Installed as "${instanceId}" on an earlier attempt. It isn't installed again`, ...(backupMissing ? [backupAction] : [])] });
       continue;
     }
-    if (!ownedIds.has(instanceId) && (existingIds.has(instanceId) || existingContainers.has(instanceId))) {
+    // Owned by this service, not just by this deployment: a new service must not
+    // take the name of another one that is already installed.
+    if (ownedBy.get(instanceId) !== key && (existingIds.has(instanceId) || existingContainers.has(instanceId))) {
       findings.push(finding("block", "NAME_TAKEN", `A server named "${instanceId}" already exists here`, `Rename ${service.name} in the Blueprint, or deploy to another computer. AnxHost never replaces an existing server.`, { service: key }));
     }
     for (const port of service.ports) {

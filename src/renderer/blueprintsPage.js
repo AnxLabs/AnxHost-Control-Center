@@ -7,6 +7,8 @@
 //
 // ISTU flow: Choose Blueprint -> Choose Computer -> Review -> Configure ->
 // Approve -> Deploy, then the deployment's progress on the Deployments tab.
+// Build 220: a service can have its own computer, and a deployment can be
+// compared with its Blueprint (Compare -> Review -> Apply).
 (function () {
   "use strict";
 
@@ -260,6 +262,7 @@
     card.append(services);
     const facts = el("dl", "blueprint-card__facts");
     const fact = (label, value) => facts.append(el("dt", "", label), el("dd", "", value));
+    if (blueprint.revision?.number) fact("Revision", String(blueprint.revision.number));
     fact("Memory (estimate)", formatMb(requirements.totalMemoryMb));
     fact("Runs with", (requirements.runtimes || []).map((runtime) => RUNTIME_LABELS[runtime] || runtime).join(", ") || "—");
     fact("Systems", (requirements.platforms || []).map((platform) => (platform === "windows" ? "Windows" : "Linux")).join(" or ") || "None in common");
@@ -320,7 +323,9 @@
     card.append(header);
     const summary = el("dl", "blueprint-card__facts");
     const fact = (label, value) => summary.append(el("dt", "", label), el("dd", "", value));
-    fact("Computer", deployment.nodeName || deployment.computer?.name || "This PC");
+    const several = isSpread(deployment);
+    fact(several ? "Computers" : "Computer", deployment.nodeName || deployment.computer?.name || "This PC");
+    if (deployment.revision?.number) fact("Revision", String(deployment.revision.number));
     fact("Started", formatTime(deployment.startedAt));
     if (deployment.finishedAt) fact("Finished", formatTime(deployment.finishedAt));
     if ((deployment.attempts || 1) > 1) fact("Attempts", String(deployment.attempts));
@@ -345,7 +350,7 @@
       const title = el("div", "blueprint-deployment__service-title");
       title.append(el("strong", "", service.name), statusPill(service.state));
       step.append(title);
-      step.append(el("span", "blueprints-muted", `${service.templateName}${service.instanceId ? ` · server "${service.instanceId}"` : ""}${service.ports?.length ? ` · port ${service.ports.join(", ")}` : ""}`));
+      step.append(el("span", "blueprints-muted", `${service.templateName}${several && service.nodeName ? ` · on ${service.nodeName}` : ""}${service.instanceId ? ` · server "${service.instanceId}"` : ""}${service.ports?.length ? ` · port ${service.ports.join(", ")}` : ""}`));
       if (service.backup && service.state !== "removed") {
         step.append(el("span", "blueprints-muted", service.backup.state === "done" ? `Backups every ${service.backup.intervalHours} h` : service.backup.state === "failed" ? `Backup schedule not saved: ${service.backup.error?.message || "unknown error"}` : `Backups every ${service.backup.intervalHours} h once installed`));
       }
@@ -376,13 +381,19 @@
       card.append(details);
     }
 
+    if (deployment.blueprintChanged && deployment.state !== "running" && deployment.state !== "cancelling") {
+      card.append(el("p", "blueprint-deployment__changed", "The Blueprint was changed after this was deployed. Compare to see what's different."));
+    }
     const actions = el("div", "blueprint-card__actions settings-actions");
     const active = deployment.state === "running" || deployment.state === "cancelling";
     if (active) {
       actions.append(button("Cancel", () => cancelDeployment(deployment), { action: "cancel", disabled: deployment.state === "cancelling", title: "Stops before the next service. The service being installed finishes first." }));
     } else {
       if (["partial", "failed", "cancelled", "interrupted"].includes(deployment.state)) {
-        actions.append(button("Retry", () => openDeployWizard({ deployment }), { variant: "primary", action: "retry", title: "Checks the computer again and continues from the first unfinished service." }));
+        actions.append(button("Retry", () => openDeployWizard({ deployment }), { variant: "primary", action: "retry", title: `Checks the computer${several ? "s" : ""} again and continues from the first unfinished service.` }));
+      }
+      if (deployment.services.some((service) => service.state !== "removed")) {
+        actions.append(button("Compare with Blueprint…", () => openCompare(deployment), { action: "compare", title: "Shows what is different now. Nothing changes until you choose and approve it." }));
       }
       actions.append(button("Remove…", () => removeDeployment(deployment), { action: "remove-deployment" }));
     }
@@ -391,11 +402,15 @@
     return card;
   }
 
+  function isSpread(deployment) {
+    return new Set(deployment.services.map((service) => service.nodeId || deployment.nodeId || null)).size > 1;
+  }
+
   // Opens the server on the computer it was deployed to, like the update list
   // and the fleet view do. Another computer can have a server of the same name.
   /* eslint-disable no-undef */
   async function openService(deployment, service) {
-    const nodeId = deployment.nodeId || "application-host";
+    const nodeId = service.nodeId || deployment.nodeId || "application-host";
     const docker = service.runtime === "docker";
     const sameComputer = getSelectedNodeId() === nodeId;
     // Showing a container on the same computer doesn't leave the open server.
@@ -531,6 +546,19 @@
     wrapper.append(el("span", "", labelText), control);
     if (hint) wrapper.append(el("small", "blueprints-muted", hint));
     return wrapper;
+  }
+
+  // Starts empty: AnxHost never suggests where a service should go.
+  function computerSelect(options, value, onChange) {
+    const select = el("select");
+    [["", "Choose a computer"], ...options].forEach(([id, label]) => {
+      const option = el("option", "", label);
+      option.value = id;
+      select.append(option);
+    });
+    select.value = value || "";
+    select.addEventListener("change", () => onChange(select.value));
+    return select;
   }
 
   function input(value = "", { type = "text", placeholder = "", maxLength = 120 } = {}) {
@@ -870,6 +898,10 @@
     const wizard = {
       step: retry ? "review" : "computer",
       nodeId: retry ? (deployment.nodeId || "application-host") : (typeof getSelectedNodeId === "function" ? getSelectedNodeId() : "application-host"),
+      // Each service on its own computer: { serviceKey: nodeId }. Only used
+      // when the user asks for it; AnxHost never fills it in.
+      split: false,
+      placement: {},
       plan: null,
       planError: null,
       planning: false,
@@ -904,6 +936,11 @@
     async function loadPlan() {
       const request = ++wizard.planRequest;
       const nodeId = wizard.nodeId;
+      const placement = wizard.split ? { ...wizard.placement } : null;
+      const expected = (step) => {
+        if (placement) return placement[step.key];
+        return retry ? deployment.services.find((service) => service.key === step.key)?.nodeId || nodeId : nodeId;
+      };
       wizard.planning = true;
       wizard.plan = null;
       wizard.planError = null;
@@ -912,10 +949,10 @@
       wizard.dependencies = false;
       render();
       try {
-        const payload = retry ? { deploymentId: deployment.id } : { blueprintId: blueprint.id, nodeId };
+        const payload = retry ? { deploymentId: deployment.id } : { blueprintId: blueprint.id, nodeId: placement ? null : nodeId, placement };
         const result = unwrap(await api().plan(payload), "The computer couldn't be checked.");
         if (request !== wizard.planRequest) return;
-        if ((result.plan?.computer?.nodeId || "application-host") !== nodeId) throw new Error("The reply was about another computer. Check again.");
+        if (!result.plan?.steps?.every((step) => (step.nodeId || "application-host") === expected(step))) throw new Error("The reply was about another computer. Check again.");
         wizard.plan = result.plan;
       } catch (error) {
         if (request !== wizard.planRequest) return;
@@ -953,7 +990,11 @@
     }
 
     function renderComputer() {
-      body.append(el("p", "", "Which computer should run these services? Everything in this Blueprint goes to the same computer."));
+      // Only computers that can take a server; the app itself can't.
+      const targets = nodes().filter((node) => node.kind !== "application-host" && node.id !== "application-host");
+      const canSplit = blueprint.services.length > 1 && targets.length > 1;
+      if (!canSplit) wizard.split = false;
+      body.append(el("p", "", "Which computer should run these services?"));
       const list = el("div", "blueprint-wizard__computers");
       list.setAttribute("role", "radiogroup");
       list.setAttribute("aria-label", "Computer");
@@ -964,18 +1005,60 @@
         radio.type = "radio";
         radio.name = "blueprint-computer";
         radio.value = node.id;
-        radio.checked = node.id === wizard.nodeId;
-        if (radio.checked) chosen = true;
-        radio.addEventListener("change", () => { wizard.nodeId = node.id; });
+        radio.checked = !wizard.split && node.id === wizard.nodeId;
+        if (node.id === wizard.nodeId) chosen = true;
+        radio.addEventListener("change", () => {
+          wizard.nodeId = node.id;
+          wizard.split = false;
+          showPlacement();
+        });
         const status = typeof getNodeStatusLabel === "function" ? (() => { try { return getNodeStatusLabel(node); } catch { return ""; } })() : "";
         label.append(radio, el("strong", "", nodeName(node)), el("span", "blueprints-muted", node.kind === "application-host" ? "The AnxHost app on this PC, without an Agent" : status || "Connected computer"));
         list.append(label);
       });
       // The computer selected elsewhere in the app may not be in this list.
       if (!chosen) wizard.nodeId = null;
-      body.append(list);
+      const placementFields = el("fieldset", "blueprint-wizard__placement");
+      placementFields.append(el("legend", "", "Where each service runs"));
+      if (canSplit) {
+        const label = el("label", "blueprint-wizard__computer");
+        const radio = el("input");
+        radio.type = "radio";
+        radio.name = "blueprint-computer";
+        radio.value = "each-service";
+        radio.checked = wizard.split;
+        radio.addEventListener("change", () => {
+          wizard.split = true;
+          showPlacement();
+        });
+        label.append(radio, el("strong", "", "Choose a computer for each service"), el("span", "blueprints-muted", "AnxHost installs each one where you say. It doesn't connect them to each other or move them later."));
+        list.append(label);
+        const order = blueprint.requirements?.order || blueprint.services.map((service) => service.key);
+        order.forEach((key) => {
+          const service = blueprint.services.find((entry) => entry.key === key);
+          if (!service) return;
+          if (!targets.some((node) => node.id === wizard.placement[key])) delete wizard.placement[key];
+          const select = computerSelect(targets.map((node) => [node.id, nodeName(node)]), wizard.placement[key], (nodeId) => {
+            if (nodeId) wizard.placement[key] = nodeId;
+            else delete wizard.placement[key];
+          });
+          select.dataset.blueprintPlacement = key;
+          placementFields.append(field(service.name, select));
+        });
+      }
+      function showPlacement() {
+        placementFields.hidden = !wizard.split;
+      }
+      showPlacement();
+      body.append(list, placementFields);
       dialog.footer.append(button("Next: review", () => {
-        if (!wizard.nodeId) {
+        const unplaced = wizard.split ? [...placementFields.querySelectorAll("select")].find((select) => !select.value) : null;
+        if (unplaced) {
+          toast("Choose a computer for every service first.", "info");
+          unplaced.focus();
+          return;
+        }
+        if (!wizard.split && !wizard.nodeId) {
           toast("Choose a computer first.", "info");
           return;
         }
@@ -993,7 +1076,7 @@
       items.forEach((entry) => {
         const item = el("li", "blueprint-finding");
         item.dataset.findingCode = entry.code;
-        item.append(el("strong", "", entry.title), el("span", "", entry.detail));
+        item.append(el("strong", "", entry.nodeName ? `${entry.nodeName}: ${entry.title}` : entry.title), el("span", "", entry.detail));
         list.append(item);
       });
       section.append(list);
@@ -1002,7 +1085,7 @@
 
     function renderReview() {
       if (wizard.planning) {
-        body.append(el("p", "blueprints-muted", "Checking the computer: system, Agent, memory, disk, Docker, ports, existing servers and what each service needs…"));
+        body.append(el("p", "blueprints-muted", `Checking ${wizard.split || (retry && isSpread(deployment)) ? "each computer" : "the computer"}: system, Agent, memory, disk, Docker, ports, existing servers and what each service needs…`));
         // An unreachable computer takes a while to answer.
         if (!retry) dialog.footer.append(button("Back", () => showStep("computer")));
         dialog.footer.append(button("Cancel", () => dialog.close()));
@@ -1018,24 +1101,36 @@
         return;
       }
       const plan = wizard.plan;
-      const computer = el("dl", "blueprint-card__facts blueprint-wizard__computer-facts");
-      const fact = (label, value) => computer.append(el("dt", "", label), el("dd", "", value));
-      fact("Computer", plan.computer.name);
-      fact("System", `${plan.computer.platformLabel}${plan.computer.architecture ? ` (${plan.computer.architecture})` : ""}`);
-      fact("Agent", plan.computer.agentBuild || (plan.computer.local ? "None" : "Not reported"));
-      if (plan.computer.cpuCores) fact("Processor", `${plan.computer.cpuCores} cores`);
-      // The plan words these lines (blueprintPlan.describePlanResources), so a
-      // figure the computer didn't report never shows as a placeholder.
-      fact("Memory needed", plan.resources.memoryText || "Not reported");
-      fact("Disk needed", plan.resources.diskText || "Not reported");
-      body.append(el("h3", "", "Where it runs"), computer, el("p", "blueprints-muted", plan.resources.label));
+      body.append(el("h3", "", "Where it runs"));
+      const stepName = (key) => plan.steps.find((step) => step.key === key)?.name || key;
+      plan.computers.forEach((target) => {
+        const computer = el("dl", "blueprint-card__facts blueprint-wizard__computer-facts");
+        computer.dataset.blueprintComputer = target.nodeId || "application-host";
+        body.append(computer);
+        const fact = (label, value) => computer.append(el("dt", "", label), el("dd", "", value));
+        fact("Computer", target.name);
+        if (plan.multiple) fact("Runs", target.services.map(stepName).join(", "));
+        if (target.idle) {
+          fact("Status", "Nothing left to do here, so it wasn't checked");
+          return;
+        }
+        fact("System", `${target.platformLabel}${target.architecture ? ` (${target.architecture})` : ""}`);
+        fact("Agent", target.agentBuild || (target.local ? "None" : "Not reported"));
+        if (target.cpuCores) fact("Processor", `${target.cpuCores} cores`);
+        // The plan words these lines (blueprintPlan.describePlanResources), so a
+        // figure the computer didn't report never shows as a placeholder.
+        fact("Memory needed", target.resources.memoryText || "Not reported");
+        fact("Disk needed", target.resources.diskText || "Not reported");
+      });
+      const estimate = plan.computers.find((target) => target.resources?.label)?.resources.label;
+      if (estimate) body.append(el("p", "blueprints-muted", estimate));
 
       body.append(el("h3", "", "What will happen"));
       const steps = el("ol", "ahx-steps blueprint-wizard__plan-steps");
       plan.steps.forEach((step) => {
         const item = el("li", "ahx-step");
         item.dataset.state = step.done ? "complete" : "pending";
-        item.append(el("strong", "", step.name));
+        item.append(el("strong", "", plan.multiple ? `${step.name} on ${step.nodeName}` : step.name));
         const actions = el("ul", "");
         step.actions.forEach((action) => actions.append(el("li", "", action)));
         item.append(actions);
@@ -1087,13 +1182,17 @@
       }
       if (plan.needsDependencyApproval) {
         anything = true;
-        const missing = plan.findings.filter((entry) => entry.code === "DEPENDENCY_MISSING").flatMap((entry) => entry.missing || []);
+        const missing = new Map();
+        plan.findings.filter((entry) => entry.code === "DEPENDENCY_MISSING").forEach((entry) => {
+          const name = entry.nodeName || plan.computer.name;
+          missing.set(name, [...new Set([...(missing.get(name) || []), ...(entry.missing || [])])]);
+        });
         const label = el("label", "security-option");
         const box = el("input");
         box.type = "checkbox";
         box.checked = wizard.dependencies;
         box.addEventListener("change", () => { wizard.dependencies = box.checked; });
-        label.append(box, el("span", "", `Install ${[...new Set(missing)].join(", ")} on ${plan.computer.name} with AnxHost's dependency installer.`));
+        label.append(box, el("span", "", `Install ${[...missing].map(([name, programs]) => `${programs.join(", ")} on ${name}`).join(", and ")} with AnxHost's dependency installer.`));
         body.append(el("h3", "", "Programs these services need"), label, el("p", "blueprints-muted", "AnxHost won't deploy without them. To install them yourself instead, cancel, install them, and deploy again."));
       }
       if (!anything) body.append(el("p", "", "Nothing to configure: this Blueprint needs no secrets, licences or extra programs."));
@@ -1125,15 +1224,15 @@
       const toInstall = plan.steps.filter((step) => !step.done);
       const rows = [
         ["What happens", toInstall.length
-          ? `${toInstall.length} service${toInstall.length === 1 ? "" : "s"} installed in this order: ${toInstall.map((step) => step.name).join(" → ")}.`
+          ? `${toInstall.length} service${toInstall.length === 1 ? "" : "s"} installed in this order: ${toInstall.map((step) => (plan.multiple ? `${step.name} (${step.nodeName})` : step.name)).join(" → ")}.`
           : "Nothing is installed again. The backup schedules that weren't saved are set."],
-        ["Computer", plan.computer.name],
+        [plan.multiple ? "Computers" : "Computer", plan.computer.name],
         ["Permission", "Owner (Marketplace install)"],
         ["Servers", "Existing servers and containers keep running and aren't changed."],
         ["Your data", "Nothing existing is removed. If a service fails, what was installed stays so you can retry or remove it."],
         ["How long", toInstall.some((step) => step.runtime === "steamcmd" || step.runtime === "docker") ? "Several minutes; downloads can take longer." : "A few minutes."],
         ["If it fails", "The deployment stops that service, keeps the others, and shows Retry. AnxHost never rolls back by deleting things for you."],
-        ["Network", plan.findings.find((entry) => entry.code === "NETWORK_REACH")?.detail || "The firewall and router are not changed."],
+        ["Network", [...new Set(plan.findings.filter((entry) => entry.code === "NETWORK_REACH").map((entry) => entry.detail))].join(" ") || "The firewall and router are not changed."],
       ];
       const list = el("dl", "app-modal__details blueprint-wizard__impact");
       rows.forEach(([label, value]) => list.append(el("dt", "", label), el("dd", "", value)));
@@ -1155,7 +1254,7 @@
           const approvals = { acknowledged: true, eula: wizard.eula, dependencies: wizard.dependencies };
           const result = retry
             ? unwrap(await api().retryDeployment({ deploymentId: deployment.id, approvals, secrets: wizard.secrets, reviewKey: plan.reviewKey }), "The deployment couldn't start.")
-            : unwrap(await api().deploy({ blueprintId: blueprint.id, nodeId: plan.computer.nodeId, approvals, secrets: wizard.secrets, reviewKey: plan.reviewKey }), "The deployment couldn't start.");
+            : unwrap(await api().deploy({ blueprintId: blueprint.id, nodeId: wizard.split ? null : plan.computer.nodeId, placement: wizard.split ? Object.fromEntries(plan.steps.map((step) => [step.key, step.nodeId])) : null, approvals, secrets: wizard.secrets, reviewKey: plan.reviewKey }), "The deployment couldn't start.");
           wizard.secrets = {};
           dialog.close();
           toast(retry ? "Retry started." : "Deployment started.", "success");
@@ -1177,6 +1276,231 @@
 
     render();
     if (retry) loadPlan();
+  }
+
+  // --- Compare with the Blueprint (Build 220) -------------------------------
+
+  const DRIFT_LABELS = {
+    "in-sync": ["Matches", "running"],
+    changed: ["Different", "degraded"],
+    missing: ["Not there", "error"],
+    unknown: ["Not fully checked", "offline"],
+    new: ["Not installed yet", "stopped"],
+    unfinished: ["Not finished", "degraded"],
+    different: ["Another server", "degraded"],
+    extra: ["Not in the Blueprint", "stopped"],
+  };
+  const CHANGE_LABELS = {
+    safe: "Applied right away",
+    restart: "Used from the next start",
+    manual: "You change this yourself",
+    replacement: "Needs a new server",
+    create: "Installed after your review",
+  };
+
+  // Compare -> Review -> Apply. Comparing only reads; the main process
+  // compares again before it applies anything and refuses when that differs.
+  function openCompare(deployment) {
+    const dialog = openDialog({ title: `Compare "${deployment.blueprintName}"`, initialFocus: (root) => root });
+    dialog.dialog.dataset.testid = "blueprints-compare";
+    const errors = el("div", "blueprint-dialog__errors");
+    const body = el("div", "blueprint-wizard__body");
+    dialog.body.append(errors, body);
+    const view = { request: 0, comparison: null, chosen: new Set(), placement: {}, outcome: null };
+    const serviceOf = (key) => view.comparison.services.find((service) => service.key === key);
+
+    function clear() {
+      errors.replaceChildren();
+      body.replaceChildren();
+      dialog.footer.replaceChildren();
+    }
+
+    // Drawing again removes the button that was pressed.
+    function keepFocus() {
+      if (dialog.overlay.isConnected && !dialog.overlay.contains(document.activeElement)) dialog.dialog.focus();
+    }
+
+    async function compare() {
+      const request = ++view.request;
+      clear();
+      body.append(el("p", "blueprints-muted", "Reading the servers, containers and backup schedules. Nothing is changed…"));
+      dialog.footer.append(button("Close", () => dialog.close()));
+      keepFocus();
+      try {
+        const result = unwrap(await api().compareDeployment(deployment.id), "The deployment couldn't be compared.");
+        if (request !== view.request) return;
+        view.comparison = result.comparison;
+        view.chosen = new Set(result.comparison.changes.filter((change) => change.selected).map((change) => change.id));
+        showComparison();
+      } catch (error) {
+        if (request !== view.request) return;
+        clear();
+        showErrors(errors, error);
+        if (view.outcome) body.append(view.outcome);
+        dialog.footer.append(button("Compare again", () => compare(), { variant: "primary" }), button("Close", () => dialog.close()));
+        keepFocus();
+      }
+    }
+
+    function headline({ counts, changes }) {
+      const differences = changes.length + counts.different;
+      if (differences) return `${differences} difference${differences === 1 ? "" : "s"} found. Nothing has been changed.`;
+      if (counts.unknown || counts.unfinished) return "No differences in what could be checked, but some of it couldn't be.";
+      return "Everything matches the Blueprint.";
+    }
+
+    function revisionText({ source, revision }) {
+      if (source === "deployment") return "That Blueprint isn't in your library any more, or can't be used, so this compares with the copy kept when you deployed.";
+      if (revision.upToDate) return `The Blueprint hasn't changed since this was deployed${revision.current ? ` (revision ${revision.current})` : ""}.`;
+      return `${revision.deployed ? `Deployed from revision ${revision.deployed}.` : "Deployed before AnxHost numbered revisions."} The Blueprint is now at revision ${revision.current}.`;
+    }
+
+    function showComparison() {
+      const { comparison } = view;
+      clear();
+      if (view.outcome) {
+        body.append(view.outcome);
+        view.outcome = null;
+      }
+      const summary = el("p", "blueprint-compare__summary", headline(comparison));
+      summary.setAttribute("role", "status");
+      body.append(summary, el("p", "blueprints-muted", revisionText(comparison)));
+
+      comparison.services.forEach((service) => {
+        const section = el("section", "blueprint-compare__service");
+        section.dataset.compareService = service.key;
+        section.dataset.compareState = service.state;
+        const title = el("div", "blueprint-deployment__service-title");
+        const [label, status] = DRIFT_LABELS[service.state] || [service.state, "offline"];
+        const pill = el("span", "ahx-status", label);
+        pill.dataset.status = status;
+        title.append(el("h3", "", service.name), pill);
+        section.append(title, el("p", "blueprints-muted", `${service.nodeName ? `On ${service.nodeName}. ` : ""}${service.summary}`));
+        service.changes.forEach((change) => section.append(changeRow(change)));
+        // A new service goes to a computer this deployment already uses.
+        if (service.state === "new" && comparison.computers.length > 1) {
+          const select = computerSelect(comparison.computers.map((target) => [target.nodeId, target.name]), view.placement[service.key], (nodeId) => { view.placement[service.key] = nodeId; });
+          select.dataset.comparePlacement = service.key;
+          section.append(field(`Computer for ${service.name}`, select));
+        }
+        body.append(section);
+      });
+
+      if (comparison.applicable) {
+        dialog.footer.append(button("Next: review changes", () => {
+          if (!view.chosen.size) {
+            toast("Choose at least one change first.", "info");
+            return;
+          }
+          const unplaced = [...body.querySelectorAll("[data-compare-placement]")].find((select) => view.chosen.has(`${select.dataset.comparePlacement}:create`) && !select.value);
+          if (unplaced) {
+            toast("Choose a computer for the new service first.", "info");
+            unplaced.focus();
+            return;
+          }
+          showApproval();
+        }, { variant: "primary", action: "compare-next" }));
+      }
+      dialog.footer.append(button("Compare again", () => compare(), { action: "compare-again" }), button("Close", () => dialog.close()));
+      keepFocus();
+    }
+
+    function changeRow(change) {
+      const row = el(change.applicable ? "label" : "div", "blueprint-compare__change");
+      row.dataset.compareChange = change.id;
+      if (change.applicable) {
+        const box = el("input");
+        box.type = "checkbox";
+        box.checked = view.chosen.has(change.id);
+        box.addEventListener("change", () => (box.checked ? view.chosen.add(change.id) : view.chosen.delete(change.id)));
+        row.append(box);
+      }
+      const text = el("div", "blueprint-compare__text");
+      text.append(
+        el("strong", "", `${change.label}: ${change.from} → ${change.to}`),
+        el("span", "blueprint-compare__kind", CHANGE_LABELS[change.kind] || change.kind),
+        el("span", "blueprints-muted", change.detail),
+      );
+      if (change.changedOnServer && change.setting !== "create") {
+        text.append(el("span", "blueprint-compare__note", change.applicable ? "This was changed on the server. Choosing it puts the Blueprint's value back." : "This was changed on the server."));
+      }
+      row.append(text);
+      return row;
+    }
+
+    function showApproval() {
+      const { comparison } = view;
+      const chosen = comparison.changes.filter((change) => view.chosen.has(change.id));
+      const saved = chosen.filter((change) => change.kind !== "create");
+      const installs = chosen.filter((change) => change.kind === "create");
+      const left = comparison.changes.length - chosen.length;
+      const where = (change) => {
+        const service = serviceOf(change.service);
+        const placed = comparison.computers.find((target) => target.nodeId === view.placement[change.service]) || comparison.computers[0];
+        return `${service.name} on ${service.nodeName || placed?.name || "its computer"}`;
+      };
+      clear();
+      const rows = [];
+      if (saved.length) rows.push(["Changed now", saved.map((change) => `${where(change)}: ${change.label}, ${change.from} → ${change.to}`).join("\n")]);
+      if (installs.length) rows.push(["Installed next", `${installs.map(where).join(", ")}. The usual deployment review opens first; nothing is installed until you approve it there.`]);
+      rows.push(
+        ["Running servers", saved.some((change) => change.kind === "restart") ? "They keep running. New memory settings are used the next time each server starts." : "They keep running."],
+        ["Your data", "Nothing is deleted, moved or replaced."],
+        ["Left alone", left ? `${left} other difference${left === 1 ? "" : "s"}, and every server that isn't in this deployment.` : "Every server that isn't in this deployment."],
+        ["If it fails", "Each change is saved by itself. One that fails is listed and stays as it was."],
+      );
+      const list = el("dl", "app-modal__details blueprint-wizard__impact blueprint-compare__impact");
+      rows.forEach(([label, value]) => list.append(el("dt", "", label), el("dd", "", value)));
+      const label = el("label", "security-option");
+      const box = el("input");
+      box.type = "checkbox";
+      box.dataset.blueprintAcknowledge = "";
+      label.append(box, el("span", "", `I reviewed ${chosen.length === 1 ? "this change" : `these ${chosen.length} changes`}.`));
+      body.append(el("h3", "", "What will happen"), list, label);
+      const apply = button(saved.length ? "Apply changes" : "Continue to install", () => applyChosen(chosen, apply), { variant: "primary", action: "compare-apply", disabled: true });
+      box.addEventListener("change", () => { apply.disabled = !box.checked; });
+      dialog.footer.append(apply, button("Back", () => showComparison()), button("Cancel", () => dialog.close()));
+      keepFocus();
+    }
+
+    async function applyChosen(chosen, apply) {
+      dialog.footer.querySelectorAll("button").forEach((entry) => { entry.disabled = true; });
+      let result;
+      try {
+        const placement = Object.fromEntries(Object.entries(view.placement).filter(([, nodeId]) => nodeId));
+        result = unwrap(await api().applyDeploymentChanges({ deploymentId: deployment.id, selected: chosen.map((change) => change.id), placement, approvals: { acknowledged: true }, reviewKey: view.comparison.reviewKey }), "The changes couldn't be applied.");
+      } catch (error) {
+        if (!dialog.overlay.isConnected) toast(error.message, "warning");
+        showErrors(errors, error);
+        dialog.footer.replaceChildren(button("Compare again", () => compare(), { variant: "primary", action: "compare-again" }), button("Close", () => dialog.close()));
+        keepFocus();
+        return;
+      }
+      refresh({ quiet: true });
+      const failed = result.results.filter((entry) => !entry.ok);
+      // Closed while it was saving: the outcome still has to be seen.
+      if (!dialog.overlay.isConnected) {
+        toast(failed.length ? `Not changed: ${failed.map((entry) => `${entry.label} (${entry.message})`).join("; ")}` : "Changes applied.", failed.length ? "warning" : "success");
+        return;
+      }
+      if (result.needsInstall && !failed.length) {
+        dialog.close();
+        if (result.results.length) toast("Changes applied. Review the install next.", "success");
+        openDeployWizard({ deployment: result.deployment });
+        return;
+      }
+      const banner = el("div", "ahx-banner");
+      banner.dataset.tone = failed.length ? "warning" : "success";
+      banner.setAttribute("role", "status");
+      const lines = el("ul", "");
+      result.results.forEach((entry) => lines.append(el("li", "", entry.ok ? `${entry.label}: changed.` : `${entry.label}: not changed. ${entry.message}`)));
+      if (result.needsInstall) lines.append(el("li", "", "The service to install is waiting. Use Retry on the deployment to review it."));
+      banner.append(lines);
+      view.outcome = banner;
+      compare();
+    }
+
+    compare();
   }
 
   // --- Deployment actions -------------------------------------------------

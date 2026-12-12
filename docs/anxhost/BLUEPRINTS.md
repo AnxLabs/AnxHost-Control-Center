@@ -1,4 +1,4 @@
-# Infrastructure Blueprints (Build 219)
+# Infrastructure Blueprints (Build 219, extended in Build 220)
 
 A Blueprint is a reusable description of an environment: which reviewed
 Marketplace templates to install, on which ports, with how much memory, in
@@ -8,7 +8,8 @@ not a new engine and not a script runner.
 
 Code: `src/shared/blueprintModel.js` (format and validation),
 `src/shared/blueprintPlan.js` (planning), `src/services/blueprintService.js`
-(library and deployment), `src/renderer/blueprintsPage.js` (page),
+(library and deployment), `src/shared/fleetPlan.js` (several computers),
+`src/shared/blueprintDrift.js` (comparing), `src/renderer/blueprintsPage.js` (page),
 `config/blueprints-builtin.json` (examples).
 
 ## What a Blueprint can and can't say
@@ -70,6 +71,56 @@ Approve lists what will happen and needs an explicit acknowledgement. The
 main process checks the approvals again; the page's buttons are not the
 boundary.
 
+### More than one computer (Build 220)
+
+With two or more computers and two or more services, the Computer step also
+offers **Choose a computer for each service**. Nothing is preselected and a
+service without a computer blocks the plan (`PLACEMENT_REQUIRED`): AnxHost
+doesn't schedule, balance or move anything.
+
+- The choice belongs to the deployment, not to the Blueprint file, so the file
+  format is still version 1.
+- Each computer's share is planned with the same rules as a single-computer
+  deployment; findings, resources and steps name their computer.
+- Services still install one at a time, in dependency order across computers.
+  A dependency on another computer is only an order. AnxHost doesn't connect
+  the two, and says which address and port the user has to enter
+  (`CROSS_COMPUTER_DEPENDENCY`).
+- If a computer fails, only what depends on its services is skipped. Retry asks
+  only the computers that still have work, and installs where the record says.
+- Clean-up deletes each server on its own computer and keeps the record while
+  one of them can't be checked.
+- A record for several computers stores `nodeId: "multiple"` and a `nodeId` per
+  service. Build 219 can't find a computer called "multiple", so it refuses
+  such a record instead of using the wrong computer.
+
+## Revisions and comparing (Build 220)
+
+Saving a Blueprint whose services changed gives it the next **revision**
+number. A new name or description doesn't. Numbers and fingerprints are kept in
+`<config>/blueprint-revisions.json`; a deployment keeps its revision and its
+own copy of the Blueprint.
+
+**Compare with Blueprint…** on a deployment reads its servers, containers and
+backup schedules and compares three things: what the Blueprint says now, what
+AnxHost last put there, and what is there. It changes nothing.
+
+| Difference | What AnxHost can do, when you choose it |
+| --- | --- |
+| Backup schedule | Saves the schedule. The server keeps running |
+| Memory of a Java server | Saves it. Used the next time the server starts; AnxHost doesn't restart it |
+| New or missing service, or one that never installed | Adds it to the deployment; the normal review and approval install it |
+| Ports, Minecraft version, memory AnxHost can't set | Explained only |
+| Server type, a container's ports | Explained only; would need a new server |
+
+- A value somebody changed on the server is marked and never ticked for you.
+- Something that couldn't be read is "Not fully checked", never "matches" or
+  "missing".
+- Applying needs an explicit approval and the same comparison: the main process
+  compares again and refuses if anything changed meanwhile.
+- A service that left the Blueprint is listed and its server is kept. Comparing
+  never deletes, restarts, replaces or moves anything.
+
 ## Running, failure and recovery
 
 - Services install one at a time in dependency order, each as a durable
@@ -99,15 +150,21 @@ boundary.
 
 `blueprint-smoke` M1–M16 (format and validation), P1–P12 (planning), S1–S6
 (library), D1–D15 (deployment, partial success, cancel, recovery);
-`blueprints-ui-qa` B1–B14 in the real app (release tier).
+`blueprint-fleet-smoke` F1–F7 (several computers), R1–R2 (revisions), C1–C10
+(comparing and applying); `blueprints-ui-qa` B1–B15 and `build220-ui-qa` P1–P4
+in the real app (release tier).
 
-## Limits (Build 219)
+## Limits
 
 - The computer needs an Agent. On the PC that runs AnxHost, that is its Local
   Agent, not the app's own entry.
-- One computer per deployment; no multi-computer Blueprints (Build 220 fleet
-  work is out of scope).
-- A deployment installs; it doesn't keep servers in sync with a later edit of
-  the Blueprint.
+- A service's computer can't be changed after the deployment started. Remove the
+  unfinished deployment and deploy again to choose another one.
+- One port can be used once per Blueprint, also when the services go to
+  different computers.
+- Comparing happens when you ask for it; AnxHost doesn't watch for differences
+  or apply them by itself. Names, secrets and "start after install" aren't
+  compared.
+- AnxHost doesn't set up networking between computers.
 - On a computer without Docker, Docker-based Blueprints are blocked with
   `DOCKER_MISSING` (expected; AnxHost doesn't install Docker).

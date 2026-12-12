@@ -65,6 +65,17 @@ function reviewKeyFrom(payload) {
   return text(payload.reviewKey, 64);
 }
 
+// { serviceKey: nodeId }, or null when every service goes to one computer.
+function placementFrom(payload) {
+  const input = payload.placement && typeof payload.placement === "object" && !Array.isArray(payload.placement) ? payload.placement : null;
+  if (!input) return null;
+  const placement = {};
+  for (const [service, nodeId] of Object.entries(input).slice(0, LIMITS.maxServices)) {
+    if (/^[a-z][a-z0-9-]{0,31}$/.test(service) && optionalNodeId(nodeId)) placement[service] = nodeId;
+  }
+  return placement;
+}
+
 function secretsFrom(payload) {
   const input = payload.secrets && typeof payload.secrets === "object" && !Array.isArray(payload.secrets) ? payload.secrets : {};
   const secrets = {};
@@ -81,9 +92,11 @@ function secretsFrom(payload) {
 function registerBlueprintsIpc() {
   read("blueprints:list", () => blueprints.listBlueprints());
   read("blueprints:get", (payload) => ({ blueprint: blueprints.getBlueprint(text(payload.id, 80)) }));
-  read("blueprints:plan", async (payload) => ({ plan: await blueprints.planDeployment({ blueprintId: text(payload.blueprintId, 80), nodeId: optionalNodeId(payload.nodeId), deploymentId: text(payload.deploymentId, 40) || null }) }));
+  read("blueprints:plan", async (payload) => ({ plan: await blueprints.planDeployment({ blueprintId: text(payload.blueprintId, 80), nodeId: optionalNodeId(payload.nodeId), placement: placementFrom(payload), deploymentId: text(payload.deploymentId, 40) || null }) }));
   read("blueprints:listDeployments", () => blueprints.listDeployments());
   read("blueprints:getDeployment", (payload) => ({ deployment: blueprints.getDeployment(text(payload.deploymentId, 40)) }));
+  // Reads the deployment's computers and compares them; changes nothing.
+  read("blueprints:compareDeployment", async (payload) => ({ comparison: await blueprints.compareDeployment(text(payload.deploymentId, 40)) }));
   // Export: the main process picks the file with the save dialog and writes
   // the sanitized document; the renderer never sends a path.
   read("blueprints:export", async (payload, event) => {
@@ -118,8 +131,15 @@ function registerBlueprintsIpc() {
     }
     return { blueprint: await blueprints.importBlueprintText(fs.readFileSync(filePath, "utf8")) };
   });
-  write("blueprints:deploy", "blueprints.deploy", async (payload) => ({ deployment: await blueprints.deployBlueprint({ blueprintId: text(payload.blueprintId, 80), nodeId: optionalNodeId(payload.nodeId), approvals: approvalsFrom(payload), secrets: secretsFrom(payload), reviewKey: reviewKeyFrom(payload) }) }));
+  write("blueprints:deploy", "blueprints.deploy", async (payload) => ({ deployment: await blueprints.deployBlueprint({ blueprintId: text(payload.blueprintId, 80), nodeId: optionalNodeId(payload.nodeId), placement: placementFrom(payload), approvals: approvalsFrom(payload), secrets: secretsFrom(payload), reviewKey: reviewKeyFrom(payload) }) }));
   write("blueprints:retryDeployment", "blueprints.deployment.retry", async (payload) => ({ deployment: await blueprints.retryDeployment({ deploymentId: text(payload.deploymentId, 40), approvals: approvalsFrom(payload), secrets: secretsFrom(payload), reviewKey: reviewKeyFrom(payload) }) }));
+  write("blueprints:applyDeploymentChanges", "blueprints.deployment.apply-changes", (payload) => blueprints.applyDeploymentChanges({
+    deploymentId: text(payload.deploymentId, 40),
+    selected: Array.isArray(payload.selected) ? payload.selected.slice(0, LIMITS.maxServices * 8).map((id) => text(id, 80)) : [],
+    placement: placementFrom(payload) || {},
+    approvals: approvalsFrom(payload),
+    reviewKey: reviewKeyFrom(payload),
+  }));
   write("blueprints:cancelDeployment", "blueprints.deployment.cancel", async (payload) => ({ deployment: await blueprints.cancelDeployment(text(payload.deploymentId, 40)) }));
   write("blueprints:removeDeployment", "blueprints.deployment.remove", (payload) => blueprints.removeDeployment({ deploymentId: text(payload.deploymentId, 40), removeCreated: payload.removeCreated === true }));
   write("blueprints:takeCredentials", "blueprints.deployment.credentials", (payload) => blueprints.takeDeploymentCredentials(text(payload.deploymentId, 40)));

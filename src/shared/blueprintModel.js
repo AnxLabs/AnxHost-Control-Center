@@ -610,7 +610,7 @@ function serviceFromInstance(instance = {}, catalog = null) {
   const key = String(templateId).toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^[^a-z]+/, "").replace(/-+$/g, "").slice(0, 32) || "server";
   const rawPorts = Array.isArray(instance.ports) ? instance.ports : (instance.port ? [instance.port] : []);
   const ports = rawPorts.map((port) => Number(typeof port === "object" ? port.port || port.hostPort : port)).filter((port) => Number.isInteger(port) && port >= LIMITS.minPort && port <= LIMITS.maxPort);
-  const memoryMb = parseMemoryMb(instance.memory || instance.ram || "");
+  const memoryMb = parseMemoryMb(instance.memoryLimit || instance.memory || instance.ram || "");
   const service = {
     key,
     name: String(instance.displayName || instance.name || template.displayName || templateId).replace(UNSAFE_TEXT, "").trim().slice(0, LIMITS.maxServiceNameLength) || template.displayName,

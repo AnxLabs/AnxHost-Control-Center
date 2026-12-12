@@ -467,7 +467,8 @@ async function run() {
         global.__planCalls.push(payload.nodeId);
         const name = payload.nodeId === "qa" ? "QA Computer" : "Late Computer";
         if (payload.nodeId !== "qa") await new Promise((resolve) => setTimeout(resolve, 1500));
-        return { ok: true, plan: { blueprintId: payload.blueprintId, reviewKey: "0".repeat(32), computer: { nodeId: payload.nodeId, name, platformLabel: "Linux" }, resources: {}, steps: [{ key: "a", name: "A", dependsOn: [], actions: [] }], findings: [], interruptions: [], eulas: [], secrets: [], approvals: [], canDeploy: true } };
+        const computer = { nodeId: payload.nodeId, name, platformLabel: "Linux" };
+        return { ok: true, plan: { blueprintId: payload.blueprintId, reviewKey: "0".repeat(32), multiple: false, computer, computers: [{ ...computer, resources: {}, services: ["a"] }], resources: {}, steps: [{ key: "a", name: "A", nodeId: payload.nodeId, nodeName: name, dependsOn: [], actions: [] }], findings: [], interruptions: [], eulas: [], secrets: [], approvals: [], canDeploy: true } };
       });
     });
     await page.locator('[data-blueprints-tab="library"]').click();
