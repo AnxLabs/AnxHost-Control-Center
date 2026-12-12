@@ -374,6 +374,18 @@ pub fn run(engine: &Path, options: &Options, install_dir: &Path, status: &Path, 
   drive(child, install_dir, status, on)
 }
 
+/// NSIS writes its status lines in Windows' ANSI code page, not UTF-8. Read as
+/// UTF-8, one accented letter in the user's folder name would hide them all.
+fn ansi_text(bytes: &[u8]) -> String {
+  use windows::Win32::Globalization::{MultiByteToWideChar, CP_ACP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS};
+  if bytes.is_empty() {
+    return String::new();
+  }
+  let mut wide = vec![0u16; bytes.len()];
+  let written = unsafe { MultiByteToWideChar(CP_ACP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS(0), bytes, Some(&mut wide)) };
+  String::from_utf16_lossy(&wide[..usize::try_from(written).unwrap_or(0)])
+}
+
 /// Separate from run() so tests can drive a stand-in engine.
 pub fn drive(mut child: Child, install_dir: &Path, status: &Path, on: &mut dyn FnMut(Event)) -> Result<Outcome, String> {
   let mut read = 0usize;
@@ -384,12 +396,12 @@ pub fn drive(mut child: Child, install_dir: &Path, status: &Path, on: &mut dyn F
   on(Event::Step("close"));
   loop {
     let exited = child.try_wait().map_err(|e| format!("Setup lost track of the installer ({e})."))?;
-    if let Ok(text) = std::fs::read_to_string(status) {
-      if text.len() > read {
+    if let Ok(bytes) = std::fs::read(status) {
+      if bytes.len() > read {
         // Only whole lines; a partial last line is read next time.
-        let fresh = &text[read..];
-        let upto = fresh.rfind('\n').map(|i| i + 1).unwrap_or(0);
-        for line in fresh[..upto].lines() {
+        let fresh = &bytes[read..];
+        let upto = fresh.iter().rposition(|b| *b == b'\n').map(|i| i + 1).unwrap_or(0);
+        for line in ansi_text(&fresh[..upto]).lines() {
           on(Event::Log(format!("engine: {}", line.trim())));
           match parse_status(line) {
             Some(Status::PluginsDir(dir)) => plugins = Some(dir),
@@ -596,13 +608,19 @@ mod tests {
   fn drives_a_stand_in_engine() {
     let dir = std::env::temp_dir().join(format!("anxhost-setup-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(dir.join("plugins").join("7z-out")).unwrap();
+    // An accented folder, and lines written the way NSIS writes them: in the
+    // ANSI code page, letting others read. Add-Content is refused while Setup
+    // reads the file, and drops the line.
+    let plugins = dir.join("plugins-\u{e9}");
+    std::fs::create_dir_all(plugins.join("7z-out")).unwrap();
     let status = dir.join("status.txt");
     let script = format!(
-      "Add-Content '{s}' 'start'; Add-Content '{s}' 'plugins {p}'; Set-Content '{p}\\7z-out\\a.bin' ('x'*4096); Start-Sleep -Milliseconds 600; \
-       Add-Content '{s}' 'extracted'; Add-Content '{s}' 'registered'; Add-Content '{s}' 'helper-begin'; Add-Content '{s}' 'helper 0'; Add-Content '{s}' 'done'; exit 3",
+      "$e = [char]0xE9; $p = '{p}' -replace '@', $e; \
+       function Say($t) {{ $f = New-Object IO.FileStream('{s}', 'Append', 'Write', 'Read'); $b = [Text.Encoding]::Default.GetBytes($t + [char]13 + [char]10); $f.Write($b, 0, $b.Length); $f.Close() }}; \
+       Say 'start'; Say ('plugins ' + $p); [IO.File]::WriteAllText($p + '\\7z-out\\a.bin', 'x' * 4096); Start-Sleep -Milliseconds 900; \
+       Say 'extracted'; Say 'registered'; Say 'helper-begin'; Say 'helper 0'; Say 'done'; exit 3",
       s = status.display(),
-      p = dir.join("plugins").display()
+      p = dir.join("plugins-@").display()
     );
     let child = Command::new("powershell.exe").args(["-NoProfile", "-NonInteractive", "-Command", &script]).spawn().unwrap();
     let mut steps = vec![];
@@ -615,7 +633,7 @@ mod tests {
     assert_eq!(outcome.exit_code, 3);
     assert_eq!(outcome.helper.as_deref(), Some("0"));
     assert_eq!(steps.first(), Some(&"close"));
-    assert!(steps.contains(&"register") && steps.contains(&"helper"), "{steps:?}");
+    assert_eq!(steps, ["close", "copy", "register", "helper"]);
     let _ = std::fs::remove_dir_all(&dir);
   }
 }

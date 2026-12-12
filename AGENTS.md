@@ -1820,6 +1820,25 @@ Use this section to accumulate verified project knowledge over time. Add entries
   that only another page's poll fills is stale on this one. When a fix clears a page's own
   fields, search for every element outside that page the same reply draws.
 
+### 2026-12-12 — Build 220 RC1 acceptance: an intermittent test that led to a real Setup fault
+
+- **Problem:** `cargo test` failed about once in 30 runs. Separately, Setup's last
+  screen said servers were "as you left them" while the two it had stopped were down.
+- **Cause:**
+  - The test's stand-in installer wrote with PowerShell's `Add-Content`, which is
+    refused while Setup reads the file, so a line was lost. NSIS is not refused.
+  - Reading that loop showed that Setup decoded the status file as UTF-8, while NSIS
+    writes ANSI. One accent in the user's folder name would have rejected every line.
+  - The last screen's text was written for the files, not for what Setup had stopped.
+- **Resolution:** The stand-in writes as NSIS does, in an accented folder, and Setup
+  decodes the ANSI code page (100 of 100 runs; fails on the old reader). The last screen
+  says what was stopped and what the user has to start (`anxhost-setup-layout-ui-qa`).
+- **Lesson:**
+  - A stand-in must open and encode files the way the real program does.
+  - Test every path that can hold a user name with an accent in it.
+  - When a Sandbox restarts, it repeats its logon command. Guard the bench against replay,
+    or it silently reinstalls the old build.
+
 ## Future Improvements
 
 Keep optional ideas separate from active work. An item in this list is not authorization to implement it.

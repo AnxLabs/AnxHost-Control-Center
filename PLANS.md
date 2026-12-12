@@ -17,7 +17,7 @@ earlier builds, kept unchanged as the record.
 | Field | Value |
 | --- | --- |
 | Product | **AnxHost Control Center v2.1 Build 220** |
-| Status | Plan written 2026-12-11 from the owner's Build 220 brief, after 220-0 context recovery (section 1). 220-A to 220-J done as local checkpoint commits, nothing pushed. rc:validate 455/459, the other four fixed and rerun; qa:release 162/162. 220-G part 2 (the signed installers) needs RC1. Stopped at the signed RC1 approval gate. Record: `docs/HANDOFF_BUILD220.md`. |
+| Status | Plan written 2026-12-11 from the owner's Build 220 brief, after 220-0 context recovery (section 1). 220-A to 220-J done and pushed to `dev` for RC1. rc:validate 455/459, the other four fixed and rerun; qa:release 162/162. RC1 (`dbb7090e`, run 48944361088) built and tested in Windows Sandbox on 2026-12-12; three Setup fixes after it need an RC2. 220-G part 2 is done except P6's button and P7, which need a signed-in owner. Stopped at the RC2 push-and-build gate. Record: `docs/HANDOFF_BUILD220.md`. |
 | Baseline | `origin/dev` at `056f5a57` ("record Build 219 publication"): `v2.0-build219` (tag on RC9 `f992e530`) plus its records and the website promotion (`8f937a7a`). |
 | Development branch | `claude/anxhost-build-220-recovery-b9fcef`. The worktree started on an old Build 210 commit (`8745dcce`, an ancestor of `dev`) and was fast-forwarded to `056f5a57` with `git merge --ff-only`. |
 | Governing protocol | `AGENTS.md` (ADP) |

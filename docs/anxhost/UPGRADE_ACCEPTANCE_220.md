@@ -60,3 +60,31 @@ Prepare:
 | P8 repair with RC1, with the server's java.exe paused in Resource Monitor (Suspend Process), so it can't answer | Setup says 1 server did not stop normally and may not have saved; its Console says why |
 
 ANXH-BL-8 is done when P1 to P8 pass. Until then it stays open.
+
+### Result on RC1 (2026-12-12, two fresh Sandboxes)
+
+The server was a small Java stand-in, not Paper: Paper only starts once someone accepts
+Mojang's licence, which is the owner's to accept. It was created as a Paper server through the
+Agent's API, keeps its world in memory and writes it only on `stop`, so a server that is ended
+instead of stopped loses its data. Two ran: one set to start automatically, one not.
+
+| Step | Result |
+| --- | --- |
+| P1 | Pass |
+| P2 | Pass: both worlds saved (61 of 61) about a second after the stop |
+| P3 | Pass: the automatic one was back with its world, the other stayed stopped. No data file was lost; only the servers' state, the Helper's record and caches changed. The computer kept its identity |
+| P4 | Pass for the Agent (`2.1-build220`, running) and an unrelated Java program, read from the Agent and Windows. Not read in Agent Control |
+| P5 | Pass: the prompt appeared and no other window did (checked about every quarter second) |
+| P6 | Setup passes: refused, and the prompt broken off. The code behind Restore works with the task stopped (no approval needed) and with the task removed. **Not clicked in the app:** that needs a signed-in owner |
+| P7 | **Not run:** needs a signed-in owner |
+| P8 | Pass: one server's save failed and one took longer than its limit. Setup said 2 servers did not stop normally, and each Console said why. A repair with healthy servers showed no warning |
+
+All 625 program files were validly signed, and Smart App Control (on) blocked nothing.
+One click on Repair had no effect, once; 12 more tries all worked. Not explained.
+
+Found, and fixed after RC1:
+
+- Setup's last screen said servers were "as you left them" while the ones it had stopped were
+  down. It now says they were stopped, and which ones the user has to start.
+- Setup read the installer's progress as UTF-8, but NSIS writes it in Windows' ANSI code page.
+  An accent in the user's folder name would have hidden all progress and the Helper's result.

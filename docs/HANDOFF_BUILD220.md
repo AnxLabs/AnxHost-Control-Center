@@ -163,4 +163,9 @@ validation, RC validation (459 of 459 on Linux), Windows (signed), Linux.
 That needs an RC2. RC1 is otherwise complete, so part 2 of the update acceptance can
 run on it first, in Windows Sandbox, and everything found goes into one RC2.
 
-No RC1 installer has been started. That needs the owner's `confirmed`.
+The owner replied `confirmed` for Windows Sandbox on 2026-12-12 (not for this PC). Part 2 ran
+there: the update, refused-prompt and failed-save cases pass; P6's button and P7 still need a
+signed-in owner. Results and the two further fixes: `docs/anxhost/UPGRADE_ACCEPTANCE_220.md`.
+The installed app on this PC was not touched.
+
+**Next gate:** the owner approves pushing the RC1 fixes to `dev` and building RC2.

@@ -24,14 +24,14 @@ const LONG_PATH = "C:\\Users\\WDAGUtilityAccount\\AppData\\Local\\Programs\\AnxO
 function page(mode) {
   // The brand images are not part of this check: a 1x1 SVG stands in.
   const pixel = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>').toString("base64");
-  const upgrade = mode === "anxos";
+  const upgrade = mode !== "fresh";
   const state = {
     kind: "install", build: 216, artifactVersion: "2.0-build216", hasEngine: true, appBytes: 1295 * 1048576,
     freeBytes: 77 * 1073741824, target: LONG_PATH,
     installed: upgrade ? { displayName: "AnxOS Control Center", build: null, location: LONG_PATH, allUsers: false } : null,
     helperState: upgrade ? "Running" : null, noHelper: false,
     dataFolder: "C:\\Users\\WDAGUtilityAccount\\AppData\\Roaming\\AnxHub",
-    modeInfo: { mode: upgrade ? "anxos" : "fresh", from: null },
+    modeInfo: { mode, from: mode === "update" ? 219 : null },
   };
   return fs.readFileSync(path.join(ROOT, "windows", "setup", "src", "ui.html"), "utf8")
     .replace("{{MARK}}", pixel).replace("{{WORD}}", pixel).replace("{{ICON}}", pixel)
@@ -75,7 +75,7 @@ const CHECKS = String.raw`(async (mode) => {
   says("close apps", shown(), /asks running servers to save and stop/, /can't save servers/);
   progress(); setStep("stop-helper");
   const step = () => document.getElementById("st-stop-helper").textContent;
-  says("stop step while it runs", step(), mode === "anxos" ? /^Stopping the Helper$/ : /^Checking for a running Helper$/, /saved/);
+  says("stop step while it runs", step(), mode !== "fresh" ? /^Stopping the Helper$/ : /^Checking for a running Helper$/, /saved/);
   // ANXH-BL-7: what is done, running and still to do each read that way.
   const words = [...document.querySelectorAll("#plist li")].map((li) => li.className + ":" + li.textContent).join(" | ");
   says("step wording", words, /^done:Checked the installer's signature \| run:(Stopping|Checking) .* \| :(Close|Prepare) .* \| :Copy program files \| :Register the app and its shortcuts \| :Set up the AnxHost Helper$/);
@@ -94,13 +94,17 @@ const CHECKS = String.raw`(async (mode) => {
   says("done, kept Helper not started", shown(), /approval was not given, so the AnxHost Helper was not started/);
   setup.helperStopped({ how: "graceful", servers: 2, failed: 1 });
   setup.done({ helper: "1223", exitCode: 3, helperState: "Ready" }); await wait(250); res.push(check("done, a server closed unsaved"));
-  says("done, a server closed unsaved", shown(), /1 server was stopped, but not normally\..*may be missing/);
+  says("done, a server closed unsaved", shown(), /The 2 servers Setup stopped stay down until it runs.*1 server was stopped, but not normally\..*may be missing/, /start again by themselves|as you left them/);
   setup.helperStopped({ how: "graceful", servers: 1, failed: 0, known: false });
   setup.done({ helper: "0", exitCode: 0, helperState: "Ready" }); await wait(250); res.push(check("done, save not confirmed"));
-  says("done, save not confirmed", shown(), /1 server was asked to save before it was stopped\. The old build can't confirm that it did/, /not normally/);
+  says("done, save not confirmed", shown(), /1 server was asked to save before it was stopped\. The old build can't confirm that it did.*only if it's set to start automatically/, /not normally/);
   setup.helperStopped({ how: "graceful", servers: 2, failed: 0, known: true });
   setup.done({ helper: "0", exitCode: 0, helperState: "Ready" }); await wait(250);
-  says("done, servers stopped", shown(), /Helper running/, /may be missing/);
+  says("done, servers stopped", shown(), /Helper running.*2 servers were stopped while the files were replaced\. Those set to start automatically start again by themselves; start the others in My Servers/, /may be missing|as you left them/);
+  res.push(check("done, servers stopped"));
+  setup.helperStopped({ how: "graceful", servers: 0, failed: 0, known: true });
+  setup.done({ helper: "0", exitCode: 0, helperState: "Ready" }); await wait(250);
+  says("done, no servers were running", shown(), /Helper running/, /stopped while|My Servers/);
   setup.failed({ reached: "copy", code: -1, what: null, nothingChanged: false }); await wait(250); res.push(check("failed"));
   return { viewport: [W, H], res };
 })`;
@@ -113,7 +117,7 @@ async function electronMain() {
   await app.whenReady();
   const results = [];
   let failed = 0;
-  for (const mode of ["fresh", "anxos"]) {
+  for (const mode of ["fresh", "anxos", "update"]) {
     const win = new BrowserWindow({ show: false, useContentSize: true, width: 820, height: 520, webPreferences: { sandbox: true, contextIsolation: true } });
     // A failed sub-load can reject loadURL although the page itself loaded;
     // the readiness check below decides.
