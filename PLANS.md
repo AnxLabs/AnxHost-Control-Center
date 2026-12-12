@@ -3,11 +3,167 @@
 This file holds the plan of the build in progress first, then the plans of
 earlier builds, kept unchanged as the record.
 
-- **Build 219: Operation Blueprints** (in progress, below)
+- **Build 220: Operation Fleet** (v2.1, in progress, below)
+- **Build 219: Operation Blueprints** (published 2026-12-09 as `v2.0-build219` from RC9 `f992e530`, below)
 - **Build 218: Operation Unity** (published 2026-11-28 as `v2.0-build218` from RC1 `dbd9f80d`, below)
 - **Build 217: Operation Refinement** (published 2026-11-27 as `v2.0-build217` from RC1 `9e1b3455`, below)
 - **Build 216: AnxHost CC Rebirth** (complete; published 2026-11-27, see
   "Build 216" further down)
+
+---
+
+# Build 220: Operation Fleet
+
+| Field | Value |
+| --- | --- |
+| Product | **AnxHost Control Center v2.1 Build 220** |
+| Status | In progress. Plan written 2026-12-11 from the owner's Build 220 brief, after 220-0 context recovery (section 1). Record: `docs/HANDOFF_BUILD220.md`. |
+| Baseline | `origin/dev` at `056f5a57` ("record Build 219 publication"): `v2.0-build219` (tag on RC9 `f992e530`) plus its records and the website promotion (`8f937a7a`). |
+| Development branch | `claude/anxhost-build-220-recovery-b9fcef`. The worktree started on an old Build 210 commit (`8745dcce`, an ancestor of `dev`) and was fast-forwarded to `056f5a57` with `git merge --ff-only`. |
+| Governing protocol | `AGENTS.md` (ADP) |
+| Coordination | AnxGraph project `anxhost` (backlog ANXH); history up to Build 218 in its predecessor `anxos-control-center` |
+| Motto | 219 made infrastructure reusable. 220 makes the entire fleet reliable. |
+
+## 1. Context recovered (verified 2026-12-11, not trusted)
+
+| Brief says | Checked against | Result |
+| --- | --- | --- |
+| Published `v2.0-build219`, RC9 `f992e530` | `git rev-parse v2.0-build219^{commit}` | Matches |
+| Last confirmed `dev` `056f5a57` | `git fetch`, `origin/dev` | Matches |
+| RC 454/454, release tier 161/161 | `docs/HANDOFF_BUILD219.md` | Recorded there; reused for unchanged components |
+| Repository `AnxLabs/AnxHost-Control-Center` | `git remote -v` | Matches |
+| Backlog ANXH-BL-1 to 14 | live AnxGraph backlog | 14 items, all reported and untriaged; 1, 2, 3, 5 and 8 selected by the owner's brief |
+| SAUS independent, not in production | no SAUS code on `dev` | Matches |
+| Build 220 work already started anywhere | all branches and worktrees | **None** |
+
+Causes found during recovery (evidence in the handoff):
+
+- **BL-2:** not a flapping computer. Node health counts *this PC's own desktop
+  log* (window events, another computer's failures, even `info` lines) as the
+  selected computer's health, through whatever filter the Diagnostics page has.
+  Replaying the owner's real log through the Build 219 code gives "Degraded"
+  with 4 to 19 issues for the whole RC9 acceptance window while Anxlab was
+  healthy. The log is loaded by some pages and cleared by others, hence the flap.
+- **BL-3:** `docker ps` has no restart policy column and shows health only for
+  containers with a health check. The details panel prints the missing columns
+  as "Unavailable" and never asks `docker inspect`.
+- **BL-5:** the dialog focuses the first radio button, not the checked one. A
+  worse defect beside it: a slow plan for computer A can land after the user
+  chose B, so the review describes A while Deploy sends B.
+- **BL-8:** a server that ignores its save command is force-ended, and
+  `stopInstance` still resolves, so the Agent reports `forced: 0` and Setup says
+  it was saved and stopped.
+
+What already exists and is extended, not duplicated: `fleetService` (bounded
+roll-up of connections, servers, jobs), `nodeService` (health checks with a
+failure grace), `alertService` (deduplicated alerts), `agentUpdateManager`
+(sequential Agent updates, readiness reasons, history), `blueprintService`,
+`nodeTunnelService`, `connectivityDiagnosticsService`, `agentStopRequest`.
+
+## 2. Decisions
+
+1. **One fleet snapshot, in the main process.** `fleetService` gains resource,
+   Docker, build and maintenance facts; a pure model classifies it. Home,
+   Computers and Updates read that snapshot. No new polling loop: it runs where
+   the 30 s fleet refresh already runs, with one shared in-flight read.
+2. **Health needs evidence about that computer.** "Not measured", "stale",
+   "disconnected" and "failed" are different states and never share a shape.
+   Stale evidence keeps the last known state, says how old it is, and never
+   turns a problem into "Healthy".
+3. **Debounce by distinct samples, not by calls.** A noisy measurement (CPU,
+   memory, latency) needs repeated samples; a definite failure (rejected
+   credential, full disk, failed server) counts at once. Recovery needs
+   repeated good samples. One open incident gives one alert and one recovery.
+4. **Placement is chosen at deploy time and lives in the deployment.** The
+   Blueprint file stays portable and stays format 1: it never names a computer,
+   so exports carry no identity and Build 219 can still import them.
+5. **Explicit placement only.** No scheduler, no automatic choice, no
+   migration. Every service names its computer; a missing choice blocks.
+6. **Cross-computer dependencies are order, not networking.** AnxHost installs
+   them in order and says which computer each needs to reach; it opens nothing.
+7. **Revisions are library metadata, outside the document.** A revision is a
+   change to the services; a rename isn't one. Deployments made by Build 219
+   are matched by content, or shown as "before revisions".
+8. **Reconcile never deletes, restarts, migrates or replaces.** It can save a
+   setting. Changes that need a restart are saved and marked. Version changes,
+   template changes and removed services are explained, never applied. Settings
+   the user changed on the server are never preselected.
+9. **Recovery advice reuses existing actions.** Read-only checks run by
+   themselves. Each cause is labelled confirmed or possible and shows its
+   evidence. Every action goes through its existing permission and confirmation.
+10. **"Saved" means the server exited by itself after its own stop command.**
+    Anything else is "ended without confirming a save".
+
+## 3. Phases and finish lines
+
+### 220-A Backlog stabilization
+- BL-1: guard sends the workflow's read-only token; fails closed on every
+  non-200, timeout and redirect; token never printed. Smoke with a fake API.
+- BL-2: health attribution, staleness, hysteresis and alert dedup
+  (`src/shared/healthStability.js`). Fails on the Build 219 code.
+- BL-3: details read `docker inspect`; "No health check", "Not reported",
+  "Unhealthy" and a failed read are different texts.
+- BL-5: focus on the checked computer; every plan reply is bound to its request.
+- BL-4, 6, 7: reviewed after the above; safe, focused fixes only.
+
+### 220-B Fleet Health Center
+- `src/shared/fleetHealthModel.js` (pure) over the extended fleet snapshot:
+  state, reason, resources, workloads, last contact, staleness, incidents,
+  maintenance, per computer and in total.
+- Computers page: the existing Fleet panel becomes the health centre. Home: one
+  line, only when a computer needs attention.
+- Agent system summary reports a pending reboot (Linux); older Agents read
+  "Not reported".
+
+### 220-C Multi-computer Blueprints
+- `src/shared/fleetPlan.js` (pure) runs the Build 219 planner per computer and
+  joins the results; single-computer plans are unchanged.
+- Placement step in the wizard; per-computer review; per-service computer in
+  the deployment record; one computer failing doesn't stop the others.
+
+### 220-D Revisions and drift
+- Revision history in its own store; `src/shared/blueprintDrift.js` (pure)
+  compares desired, deployed and actual. Preview, approval, apply, record.
+
+### 220-E Diagnostics and recovery
+- `src/shared/recoveryAdvisor.js` (pure) over facts already collected, shown
+  from the fleet panel.
+
+### 220-F Fleet update management
+- The update overview gains prerequisites, affected workloads, readiness and
+  recovery; desktop-owned servers and service-managed workloads are told apart.
+  Updates stay one at a time.
+
+### 220-G Upgrade and recovery acceptance
+- A real Build 219 Agent from the tag, running a disposable server with known
+  data, is stopped through the same path Setup uses and replaced by Build 220:
+  saved, save refused, save timed out, Restore Helper after a simulated failure.
+
+### 220-H GitHub review
+- Issue #54 closure recommendation and a PR #48 comparison, in
+  `docs/anxhost/GITHUB_REVIEW_220.md`. Nothing closed or merged.
+
+### 220-I/J Stabilization and RC preparation
+- v2.1 Build 220 metadata, docs, `rc:validate`, `qa:release`. Stop at the
+  signed RC1 approval gate.
+
+## 4. Approval boundaries (Build 220)
+
+| Action | Gate |
+| --- | --- |
+| Local checkpoint commits | Authorized by the brief |
+| Push, signed RC, merge, deployment, publication | Separate approval (ADP) |
+| The deploy workflow's token (BL-1) | Authorized by the brief; reaches GitHub only with an approved push |
+| Agent upgrades or any change on Anxlab, the VPS or Node 01 | Separate approval; read-only checks only |
+| Closing #54, closing or merging #48 | Owner |
+| Local Agent token rotation, Releases rename, SAUS, DNS, gateways | Not in Build 220 |
+
+## 5. Deferred (recorded, not built)
+
+- Automatic placement, workload migration, capacity scheduling.
+- Networking between computers for cross-computer dependencies.
+- Applying version changes or template replacements from a Blueprint revision.
+- AI hosting, native desktop migration, SAUS activation (owner's scope list).
 
 ---
 
