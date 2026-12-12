@@ -283,12 +283,13 @@ function setValue(fraction) {
 }
 
 // The list only says what the Helper stop really did. An Agent from before Build
-// 219 can't be asked to stop, so its servers end without saving.
-function helperStopText({ how, servers = 0, failed = 0 }) {
+// 219 can't be asked to stop, so its servers end without saving. Build 219 asks
+// them, but can't tell whether each one stopped normally (known: false).
+function helperStopText({ how, servers = 0, failed = 0, known = true }) {
   if (how === "graceful") {
     if (!servers) return "Stopped the Helper (no servers were running)";
     const count = `${servers} server${servers === 1 ? "" : "s"}`;
-    return failed ? `Stopped the Helper (${failed} of ${count} did not stop when asked and may not have saved)` : `Stopped the Helper and ${count}, after asking ${servers === 1 ? "it" : "them"} to save`;
+    return failed ? `Stopped the Helper (${failed} of ${count} did not stop normally and may not have saved)` : `Stopped the Helper and ${count}, after asking ${servers === 1 ? "it" : "them"} to save${known ? "" : ". The old build can't confirm the save"}`;
   }
   return how === "ended" ? "Stopped the Helper" : "The Helper wasn't stopped first; the installer closes it";
 }
@@ -369,8 +370,11 @@ window.setup = {
     const attention = exitCode === 3 || (helper && helper !== "0" && helper !== "skipped")
       ? `<div class="note warn" style="text-align:left;max-width:540px"><span>⚠</span><span>${helper === "1223" ? `Administrator approval was not given, so the AnxHost Helper was not ${helperState ? "started" : "set up"}.` : "The AnxHost Helper could not be confirmed started."} The app works; to finish, open it and select <b>Restore AnxHost Helper</b> in its notification, or run Setup again.</span></div>` : "";
     const unsaved = ui.helperStop?.how === "graceful" ? Number(ui.helperStop.failed) || 0 : 0;
-    const unsavedNote = unsaved
-      ? `<div class="note warn" style="text-align:left;max-width:540px"><span>⚠</span><span><b>${unsaved} server${unsaved === 1 ? " was" : "s were"} closed without stopping by ${unsaved === 1 ? "itself" : "themselves"}.</b> Changes since the last save may be missing. Look at ${unsaved === 1 ? "its" : "their"} Console in the app before players join.</span></div>` : "";
+    const unconfirmed = !unsaved && ui.helperStop?.how === "graceful" && ui.helperStop.known === false ? Number(ui.helperStop.servers) || 0 : 0;
+    const unsavedNote = unconfirmed
+      ? `<div class="note" style="text-align:left;max-width:540px"><span>i</span><span>${unconfirmed} server${unconfirmed === 1 ? " was" : "s were"} asked to save before ${unconfirmed === 1 ? "it was" : "they were"} stopped. The old build can't confirm that ${unconfirmed === 1 ? "it" : "each one"} did, so look at ${unconfirmed === 1 ? "its" : "their"} Console before players join.</span></div>`
+      : unsaved
+      ? `<div class="note warn" style="text-align:left;max-width:540px"><span>⚠</span><span><b>${unsaved} server${unsaved === 1 ? " was" : "s were"} stopped, but not normally.</b> Changes since the last save may be missing. Look at ${unsaved === 1 ? "its" : "their"} Console in the app before players join.</span></div>` : "";
     show("done", `<div class="center"><div class="glow"></div><img class="mark" alt="" src="${MARK}">
       <h1>${title}</h1><p class="lead">${lead}</p>
       <div class="ver">Build ${esc(B)}${helperLine ? ` · ${helperLine}` : ""}</div>${attention}${unsavedNote}

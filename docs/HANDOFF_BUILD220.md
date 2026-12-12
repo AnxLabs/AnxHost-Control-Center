@@ -49,3 +49,38 @@ Read-only evidence collected before any change:
 BL-8 itself stays open: it asks for a real update with a running server (220-G).
 The stop is done by the Agent that is already installed, so an update **from**
 219 still gets 219's count, which calls a force-closed server "stopped".
+
+## 220-B to 220-F Fleet, Blueprints and recovery advice (2026-12-11)
+
+| Part | Commit | What it does | Checks |
+| --- | --- | --- | --- |
+| 220-B Fleet Health | `89ab4920` | One health view for all computers, from the one fleet snapshot. Unknown, unreported and last-known values are marked. | `fleet-health:smoke`, `build220-ui-qa` H1-H5 |
+| 220-F Fleet updates | `99e81f2b` | Says which Agents are ready to update and why others wait; updates one at a time. | `agent-update-manager:smoke`, `update-experience:smoke`, `build220-ui-qa` U1-U2 |
+| 220-C/D Blueprints | `92dd24f7` | Deploys to several chosen computers in order, and compares a deployment with its Blueprint. Changes need approval. | `blueprint-fleet:smoke`, `build220-ui-qa` P1-P4 |
+| 220-E Recovery advice | `78879368` | "What can I do?" under each problem: confirmed and possible causes apart, with evidence, steps and buttons the app already had. | `recovery-advisor:smoke`, `build220-ui-qa` R1-R3 |
+
+No real server, container or Agent on Anxlab or the VPS was changed. Fleet
+actions were run against stand-in Agents only.
+
+## 220-G Update acceptance (2026-12-11)
+
+`docs/anxhost/UPGRADE_ACCEPTANCE_220.md`. Part 1 (the real Build 219 Agent on
+disposable data) passed V1 to V8. Part 2 (the signed installers in Windows
+Sandbox) waits for RC1, because Sandbox blocks unsigned programs. ANXH-BL-8
+stays open until part 2 passes.
+
+Two more defects were found and fixed on the way:
+
+- A server that ended with an error after its stop command, for example because
+  its save failed, counted as stopped normally.
+- An update from Build 219 repeated 219's wrong count. Setup now says that the
+  old build can't confirm the save.
+
+Read-only check of the owner's computers on 2026-12-11:
+
+| Computer | Found |
+| --- | --- |
+| Anxlab | Debian 13, Agent 2.0-build218 active since 2026-11-29, no restarts, disk 80% used |
+| VPS | Debian 13, Agent 2.0-build218 active since 2026-11-29, no restarts, a system restart is pending. The desktop shows it as offline because its tunnel is started by hand |
+| Node 01 | Not registered in AnxHost, no SSH alias, and not visible on the private network. Nothing to inspect |
+| SAUS | No SAUS service on either computer |

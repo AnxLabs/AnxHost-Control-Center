@@ -3648,9 +3648,10 @@ async function shutdownInstanceService(options = {}) {
     }
   }
 
-  // A server that ignored its stop command and was ended did stop, but nothing
-  // says it saved. It is reported apart from the ones that exited by themselves.
-  const forced = results.flatMap((result, index) => (result.status === "rejected" || result.value?.stopMethod === "forced" ? [instanceIds[index]] : []));
+  // A server that ignored its stop command and was ended, or that ended with an
+  // error, did stop, but nothing says it saved. It is reported apart from the
+  // ones that exited normally.
+  const forced = results.flatMap((result, index) => (result.status === "rejected" || ["forced", "error"].includes(result.value?.stopMethod) ? [instanceIds[index]] : []));
 
   runningProcesses.clear();
   metricsSamples.clear();
@@ -7531,7 +7532,8 @@ async function stopInstanceImpl(instanceId, options = {}) {
   const target = buildStopTarget(entry, pid);
   let exited = false;
   // How it ended: "console" and "signal" mean the server exited by itself after
-  // being asked, "forced" that it was ended and may not have saved.
+  // being asked, "error" that it did so with an error code (for example because
+  // its save failed), "forced" that it was ended. The last two may not have saved.
   let stopMethod = "console";
 
   // 1. The server's own console stop: it saves and exits. Only a child this
@@ -7589,6 +7591,12 @@ async function stopInstanceImpl(instanceId, options = {}) {
     });
     error.message = "The server process did not stop within the configured timeout.";
     throw error;
+  }
+
+  const exitCode = entry?.child?.exitCode;
+  if (stopMethod === "console" && Number.isInteger(exitCode) && exitCode !== 0) {
+    stopMethod = "error";
+    await appendLog(config.id, "stderr", `${config.displayName} stopped with error code ${exitCode}. Its last save may be incomplete.`).catch(() => {});
   }
 
   // The exit listener performs asynchronous reconciliation. Wait for that

@@ -81,7 +81,8 @@ const CHECKS = String.raw`(async (mode) => {
   says("step wording", words, /^done:Checked the installer's signature \| run:(Stopping|Checking) .* \| :(Close|Prepare) .* \| :Copy program files \| :Register the app and its shortcuts \| :Set up the AnxHost Helper$/);
   setup.helperStopped({ how: "graceful", servers: 2, failed: 0 }); says("stopped with servers", step(), /and 2 servers, after asking them to save/);
   setup.helperStopped({ how: "graceful", servers: 0, failed: 0 }); says("stopped without servers", step(), /no servers were running/);
-  setup.helperStopped({ how: "graceful", servers: 2, failed: 1 }); says("a server would not stop", step(), /1 of 2 servers did not stop when asked and may not have saved/);
+  setup.helperStopped({ how: "graceful", servers: 2, failed: 1 }); says("a server would not stop", step(), /1 of 2 servers did not stop normally and may not have saved/);
+  setup.helperStopped({ how: "graceful", servers: 1, failed: 0, known: false }); says("Build 219 stopped it", step(), /1 server, after asking it to save\. The old build can't confirm the save$/);
   setup.helperStopped({ how: "ended" }); says("ended", step(), /^Stopped the Helper$/);
   setup.helperStopped({ how: "refused" }); says("prompt not answered", step(), /wasn't stopped first/); res.push(check("prompt not answered"));
   setStep("copy"); says("a finished step keeps its result", step(), /wasn't stopped first/); setup.copy({ fraction: 0.42, bytes: 540 * 1048576 });
@@ -93,8 +94,11 @@ const CHECKS = String.raw`(async (mode) => {
   says("done, kept Helper not started", shown(), /approval was not given, so the AnxHost Helper was not started/);
   setup.helperStopped({ how: "graceful", servers: 2, failed: 1 });
   setup.done({ helper: "1223", exitCode: 3, helperState: "Ready" }); await wait(250); res.push(check("done, a server closed unsaved"));
-  says("done, a server closed unsaved", shown(), /1 server was closed without stopping by itself.*may be missing/);
-  setup.helperStopped({ how: "graceful", servers: 2, failed: 0 });
+  says("done, a server closed unsaved", shown(), /1 server was stopped, but not normally\..*may be missing/);
+  setup.helperStopped({ how: "graceful", servers: 1, failed: 0, known: false });
+  setup.done({ helper: "0", exitCode: 0, helperState: "Ready" }); await wait(250); res.push(check("done, save not confirmed"));
+  says("done, save not confirmed", shown(), /1 server was asked to save before it was stopped\. The old build can't confirm that it did/, /not normally/);
+  setup.helperStopped({ how: "graceful", servers: 2, failed: 0, known: true });
   setup.done({ helper: "0", exitCode: 0, helperState: "Ready" }); await wait(250);
   says("done, servers stopped", shown(), /Helper running/, /may be missing/);
   setup.failed({ reached: "copy", code: -1, what: null, nothingChanged: false }); await wait(250); res.push(check("failed"));

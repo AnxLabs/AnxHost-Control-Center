@@ -51,11 +51,13 @@ function watchForStopRequest({ configDir, onStop, pid = process.pid, executable 
   return {
     dispose: () => clearInterval(timer),
     // Left behind so the requester can say what happened to the servers.
-    // "failed" counts every server that did not exit by itself when asked.
+    // "failed" counts every server that did not exit normally when asked.
+    // Build 219 counted only servers that could not be ended at all, so
+    // countsUnsaved says that this number can be relied on.
     finish: (outcome = {}) => {
       clearInterval(timer);
       try {
-        writeJson(recordPath, { ...record, stopped: true, servers: Number(outcome.stopped || 0) + Number(outcome.forced || 0), failed: Number(outcome.forced || 0) });
+        writeJson(recordPath, { ...record, stopped: true, servers: Number(outcome.stopped || 0) + Number(outcome.forced || 0), failed: Number(outcome.forced || 0), countsUnsaved: true });
       } catch {}
     },
   };
@@ -98,7 +100,9 @@ async function requestAgentStop({ configDir, executable = null, acknowledgeTimeo
   try { fs.rmSync(requestPath, { force: true }); } catch {}
   const outcome = readJson(recordPath);
   const reported = outcome?.stopped === true && Number(outcome.pid) === pid;
-  return { stopped: true, pid, servers: reported ? Number(outcome.servers || 0) : null, failed: reported ? Number(outcome.failed || 0) : null };
+  const servers = reported ? Number(outcome.servers || 0) : null;
+  // null: not known, which is not the same as none.
+  return { stopped: true, pid, servers, failed: reported && (outcome.countsUnsaved === true || servers === 0 || Number(outcome.failed) > 0) ? Number(outcome.failed || 0) : null };
 }
 
 module.exports = { AGENT_PROCESS_RECORD, AGENT_STOP_REQUEST, requestAgentStop, watchForStopRequest };

@@ -524,6 +524,7 @@
     "secure-session-persistence:smoke": "node scripts/secure-session-persistence-smoke.js",
     "mobile-upgrade-from-215:smoke": "node scripts/mobile-upgrade-from-215-smoke.js",
     "mobile-tab-loader:smoke": "node scripts/mobile-tab-loader-smoke.js",
+    "upgrade-from-219:acceptance": "node scripts/upgrade-from-219-acceptance.js",
     "upgrade-from-215:ui-qa": "node scripts/upgrade-from-215-ui-qa.js",
     "mixed-version-215-agent:ui-qa": "node scripts/mixed-version-215-agent-ui-qa.js",
     "agent-control:sections:smoke": "node scripts/agent-control-sections-smoke.js",

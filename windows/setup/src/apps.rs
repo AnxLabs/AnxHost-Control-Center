@@ -74,13 +74,23 @@ fn user_id() -> String {
   format!("{domain}\\{user}")
 }
 
+/// The running Helper's record of itself (src/shared/agentStopRequest.js).
+fn read_record() -> Option<String> {
+  let config = std::env::var_os("APPDATA").map(|dir| Path::new(&dir).join("AnxHub").join("config"))?;
+  std::fs::read_to_string(config.join("agent-process.json")).ok()
+}
+
 /// True when the running Helper can be asked to save and stop its servers: it
-/// records its process while it runs (src/shared/agentStopRequest.js).
+/// records its process while it runs.
 pub fn helper_saves_servers(install_dir: &Path) -> bool {
-  let Some(config) = std::env::var_os("APPDATA").map(|dir| Path::new(&dir).join("AnxHub").join("config")) else { return false };
-  let Ok(text) = std::fs::read_to_string(config.join("agent-process.json")) else { return false };
-  let Some(pid) = recorded_pid(&text) else { return false };
+  let Some(pid) = read_record().as_deref().and_then(recorded_pid) else { return false };
   running_from(install_dir).contains(&pid)
+}
+
+/// True when the Helper that just stopped counted every server that did not
+/// stop normally. Build 219's counts one it had to close as stopped.
+fn counts_unsaved(text: &str) -> bool {
+  serde_json::from_str::<serde_json::Value>(text).is_ok_and(|record| record["stopped"].as_bool() == Some(true) && record["countsUnsaved"].as_bool() == Some(true))
 }
 
 fn recorded_pid(text: &str) -> Option<u32> {
@@ -94,8 +104,9 @@ fn recorded_pid(text: &str) -> Option<u32> {
 /// What happened to the Helper and its servers, for the progress list.
 #[derive(Debug, PartialEq)]
 pub enum HelperStop {
-  /// It stopped its servers itself: how many, and how many would not stop.
-  Graceful { servers: u64, failed: u64 },
+  /// It stopped its servers itself: how many, how many did not stop normally,
+  /// and whether its Helper can tell (counts_unsaved).
+  Graceful { servers: u64, failed: u64, known: bool },
   /// It was ended, and any servers with it.
   Ended,
   /// Windows did not allow it (a declined or unanswered prompt); the engine
@@ -106,17 +117,17 @@ pub enum HelperStop {
 impl HelperStop {
   pub fn to_json(&self) -> serde_json::Value {
     match self {
-      HelperStop::Graceful { servers, failed } => serde_json::json!({ "how": "graceful", "servers": servers, "failed": failed }),
+      HelperStop::Graceful { servers, failed, known } => serde_json::json!({ "how": "graceful", "servers": servers, "failed": failed, "known": known }),
       HelperStop::Ended => serde_json::json!({ "how": "ended" }),
       HelperStop::Refused => serde_json::json!({ "how": "refused" }),
     }
   }
 }
 
-fn parse_helper_stop(code: i32, output: &str) -> HelperStop {
+fn parse_helper_stop(code: i32, output: &str, record: Option<&str>) -> HelperStop {
   let count = |line: &str, key: &str| line.split_whitespace().find_map(|word| word.strip_prefix(key)).and_then(|n| n.parse().ok()).unwrap_or(0);
   if let Some(line) = output.lines().map(str::trim).find(|line| line.starts_with("anx-helper-stop: graceful")) {
-    return HelperStop::Graceful { servers: count(line, "servers="), failed: count(line, "failed=") };
+    return HelperStop::Graceful { servers: count(line, "servers="), failed: count(line, "failed="), known: record.is_some_and(counts_unsaved) };
   }
   if code == 0 {
     HelperStop::Ended
@@ -144,7 +155,7 @@ pub fn stop_helper(install_dir: &Path) -> Result<(HelperStop, String), String> {
     .output()
     .map_err(|e| format!("The Helper could not be asked to stop ({e})."))?;
   let code = out.status.code().unwrap_or(-1);
-  let stop = parse_helper_stop(code, &String::from_utf8_lossy(&out.stdout));
+  let stop = parse_helper_stop(code, &String::from_utf8_lossy(&out.stdout), read_record().as_deref());
   // After a refusal the engine closes what is left; the Helper's task stays
   // registered either way.
   let line = format!("helper stop: install-agent-task.ps1 -Mode Stop exit {code}, {stop:?}");
@@ -157,11 +168,15 @@ mod tests {
 
   #[test]
   fn helper_stop_outcome_is_read_from_the_script() {
-    assert_eq!(parse_helper_stop(0, "anx-helper-stop: graceful servers=2 failed=1\r\n"), HelperStop::Graceful { servers: 2, failed: 1 });
+    let line = "anx-helper-stop: graceful servers=2 failed=1\r\n";
+    assert_eq!(parse_helper_stop(0, line, Some(r#"{"pid":1,"stopped":true,"servers":2,"failed":1,"countsUnsaved":true}"#)), HelperStop::Graceful { servers: 2, failed: 1, known: true });
+    // Build 219's record has no such promise, and neither has a missing one.
+    assert_eq!(parse_helper_stop(0, line, Some(r#"{"pid":1,"stopped":true,"servers":2,"failed":1}"#)), HelperStop::Graceful { servers: 2, failed: 1, known: false });
+    assert_eq!(parse_helper_stop(0, line, None), HelperStop::Graceful { servers: 2, failed: 1, known: false });
     // An installed build from before the request existed prints nothing.
-    assert_eq!(parse_helper_stop(0, ""), HelperStop::Ended);
-    assert_eq!(parse_helper_stop(0, "anx-helper-stop: none\r\n"), HelperStop::Ended);
-    assert_eq!(parse_helper_stop(1223, "anx-helper-stop: failed\r\n"), HelperStop::Refused);
+    assert_eq!(parse_helper_stop(0, "", None), HelperStop::Ended);
+    assert_eq!(parse_helper_stop(0, "anx-helper-stop: none\r\n", None), HelperStop::Ended);
+    assert_eq!(parse_helper_stop(1223, "anx-helper-stop: failed\r\n", None), HelperStop::Refused);
   }
 
   #[test]
