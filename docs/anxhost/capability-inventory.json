@@ -42,10 +42,26 @@
    "destination": "Blueprints"
   },
   {
+   "id": "CAP-BLUEPRINT-IPC-blueprints-applydeploymentchanges",
+   "kind": "ipc",
+   "area": "page:blueprints",
+   "hook": "api.blueprints.applyDeploymentChanges",
+   "wave": "219-A2",
+   "destination": "Blueprints"
+  },
+  {
    "id": "CAP-BLUEPRINT-IPC-blueprints-canceldeployment",
    "kind": "ipc",
    "area": "page:blueprints",
    "hook": "api.blueprints.cancelDeployment",
+   "wave": "219-A2",
+   "destination": "Blueprints"
+  },
+  {
+   "id": "CAP-BLUEPRINT-IPC-blueprints-comparedeployment",
+   "kind": "ipc",
+   "area": "page:blueprints",
+   "hook": "api.blueprints.compareDeployment",
    "wave": "219-A2",
    "destination": "Blueprints"
   },
@@ -3378,6 +3394,14 @@
    "destination": "Add Server, inside the main window"
   },
   {
+   "id": "CAP-MKT-CTL-download-clear",
+   "kind": "control",
+   "area": "page:marketplace",
+   "hook": "data-download-clear",
+   "wave": "A4",
+   "destination": "Add Server, inside the main window"
+  },
+  {
    "id": "CAP-MKT-CTL-download-refresh",
    "kind": "control",
    "area": "page:marketplace",
@@ -3750,6 +3774,14 @@
    "kind": "ipc",
    "area": "page:marketplace",
    "hook": "api.marketplace.chooseApplicationFile",
+   "wave": "A4",
+   "destination": "Add Server, inside the main window"
+  },
+  {
+   "id": "CAP-MKT-IPC-marketplace-clearfinisheddownloads",
+   "kind": "ipc",
+   "area": "page:marketplace",
+   "hook": "api.marketplace.clearFinishedDownloads",
    "wave": "A4",
    "destination": "Add Server, inside the main window"
   },
@@ -5470,6 +5502,14 @@
    "kind": "action",
    "area": "page:nodes",
    "hook": "data-fleet-action=stop",
+   "wave": "A5",
+   "destination": "Computers › Overview and AnxNet"
+  },
+  {
+   "id": "CAP-NODES-ACT-fleet-help-action",
+   "kind": "action",
+   "area": "page:nodes",
+   "hook": "data-fleet-help-action=*",
    "wave": "A5",
    "destination": "Computers › Overview and AnxNet"
   },

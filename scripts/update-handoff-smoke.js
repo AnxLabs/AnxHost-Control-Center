@@ -137,7 +137,7 @@ async function main() {
 
     await check("U5b an update cut off before its installer opened is reported at the next start", async () => {
       const { manager } = preparedManager(dir);
-      manager.pendingInstall = { status: "handoff-pending", targetVersion: "2.0", targetBuild: 999 };
+      manager.pendingInstall = { status: "handoff-pending", targetVersion: require("../release.json").version, targetBuild: 999 };
       manager.reconcilePendingInstall();
       assert.strictEqual(manager.pendingInstall.status, "handoff-unconfirmed");
       assert.match(manager.pendingInstall.guidance, /previous version is still running/);

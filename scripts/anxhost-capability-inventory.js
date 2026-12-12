@@ -113,13 +113,13 @@ const DYNAMIC_ATTR_AREA = {
   "first-server-action": "page:dashboard", "node-health-action": "page:nodes", "node-card-action": "page:nodes",
   "endpoint-action": "page:network", "stage-action": "page:network", "docker-section": "page:docker",
   "attention-action": "page:dashboard", "servers-bulk-action": "page:instances",
-  "blueprint-action": "page:blueprints",
+  "blueprint-action": "page:blueprints", "fleet-help-action": "page:nodes",
 };
 
 // Renderer modules -> area, for hooks they create that index.html does not have.
 const MODULE_AREA = {
   "addonsTab.js": "page:instances", "agentAutoUpdate.js": "page:agent-control", "anxnetPanel.js": "page:nodes",
-  "blueprintsPage.js": "page:blueprints",
+  "blueprintsPage.js": "page:blueprints", "fleetHealth.js": "page:nodes",
   "assistantPanel.js": "region:assistant-panel", "dockerWorkspace.js": "page:docker", "dropNavigationGuard.js": "region:shell",
   "filesDrop.js": "page:files", "homeDashboard.js": "page:dashboard", "phoneAccessPanel.js": "page:security",
   "playersPanel.js": "page:instances", "serverBackups.js": "page:instances", "serverFleet.js": "page:instances",

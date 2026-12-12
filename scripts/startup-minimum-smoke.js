@@ -31,7 +31,8 @@ const temp = fs.mkdtempSync(path.join(os.tmpdir(), "startup-minimum-"));
 process.env.ANXHUB_CONFIG_DIR = temp;
 const service = require("../src/services/settingsPreferenceService");
 const file = path.join(temp, "preferences.json");
-const appSource = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8");
+// A Windows checkout has CRLF line endings; the checks below match on "\n".
+const appSource = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8").replace(/\r\n/g, "\n");
 const results = [];
 function check(label, fn) {
   try { fn(); results.push(`PASS ${label}`); } catch (error) { results.push(`FAIL ${label}\n  ${error.stack || error}`); }

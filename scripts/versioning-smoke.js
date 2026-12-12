@@ -82,11 +82,15 @@ const updaterAsset = (tag) => ({
   assert(!updateManagerSource.includes("autoUpdater.checkForUpdates") && !updateManagerSource.includes("checkForUpdatesAndNotify"), "The in-app updater must not rely on electron autoUpdater (latest.yml internal semver) to drive update decisions.");
 
 const parsedWebsiteRelease = parseWebsiteConfigRelease(websiteConfig, "https://anxoscontrolcenter.org/config.js");
-assert.strictEqual(parsedWebsiteRelease.version, release.version, "Website config must expose the centralized public version.");
+// The website names the published release, which is this build or an older one:
+// its version stays at the published one until this build is promoted.
 assert(
-  parsedWebsiteRelease.build <= release.build,
-  "Website config must not advertise a build newer than the local development build.",
+  compareReleaseBuilds(parsedWebsiteRelease, release) <= 0,
+  "Website config must not advertise a release newer than the local development build.",
 );
+if (parsedWebsiteRelease.build === release.build) {
+  assert.strictEqual(parsedWebsiteRelease.version, release.version, "Website config must expose the centralized public version once this build is published.");
+}
 assert.strictEqual(parsedWebsiteRelease.channel, release.channel, "Website config must expose the centralized channel.");
 
 assert(packageSource.includes("ANXOS_RELEASE_ARTIFACT_VERSION"), "Installer artifact naming must use the public release artifact label.");
@@ -114,7 +118,7 @@ assert(updateManagerSource.includes("normalizeUpdateRepository(process.env.ANXOS
 assert(updateManagerSource.includes("releases?per_page=20") && updateManagerSource.includes("pickLatestPublishedRelease"), "Updater must discover Private Alpha prereleases instead of relying only on GitHub releases/latest.");
 assert(updateManagerSource.includes("isProductionSafeMetadataUrl") && updateManagerSource.includes("app?.isPackaged !== true") && updateManagerSource.includes('parsed.protocol === "https:"'), "Packaged builds must ignore local or non-HTTPS update metadata overrides.");
 assert(!updateManagerSource.includes("192.168.1.134:8766"), "Updater must not ship a hardcoded local-network manifest fallback.");
-assert(websiteConfig.includes(`latestVersion: "${release.version}"`) && websiteConfig.includes(`channel: "${release.channel}"`), "Website download metadata must display the public release model.");
+assert(websiteConfig.includes(`latestVersion: "${parsedWebsiteRelease.version}"`) && websiteConfig.includes(`releaseTag: "v${parsedWebsiteRelease.version}-build${parsedWebsiteRelease.build}"`) && websiteConfig.includes(`channel: "${release.channel}"`), "Website download metadata must display the public release model.");
 assert(!websiteConfig.includes("packageVersion"), "Website public metadata must not expose the internal package SemVer.");
 assert(websiteNotes.some((entry) => entry.version === parsedWebsiteRelease.version && Number(entry.build) === parsedWebsiteRelease.build && entry.channel === parsedWebsiteRelease.channel), "Website release notes must include the currently advertised public version/build/channel.");
 assert(currentReleaseNotes, "Current unreleased release notes must exist in the repository.");
