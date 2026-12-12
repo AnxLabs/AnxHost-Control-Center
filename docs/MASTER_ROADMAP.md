@@ -249,6 +249,9 @@ Automated checks, live UI acceptance, real workload behavior, and packaged relea
 - [x] Aggregate inventory, health and job status while keeping every action bound to its target node.
 - [x] Reconcile disconnection, timeout, reconnect, stale telemetry and incomplete remote operations.
 - [x] Add fleet filters and controlled batch actions with a per-node result and bounded concurrency.
+- [x] Show each computer's health, problems and safe next steps from one shared snapshot. *(Build 220: `fleet-health:smoke`, `recovery-advisor:smoke`; live acceptance on the owner's nodes waits for the signed RC.)*
+- [x] Deploy one Blueprint to several explicitly chosen computers, and compare a deployment with its Blueprint. *(Build 220: `blueprint-fleet:smoke`; run against stand-in Agents only so far.)*
+- [x] Update Agents one computer at a time, with readiness checked first. *(Build 220: `agent-update-manager:smoke`.)*
 - [x] Define whether offline jobs expire or require renewed approval; never silently replay stale destructive actions.
 - [x] Provide explicit backup/restore-based workload transfer between compatible nodes before considering live migration.
 - [ ] Document management-backend outage behavior: existing workloads, agent reconnection and recovery authority. *(Documentation claim, not independently verified in this pass.)*

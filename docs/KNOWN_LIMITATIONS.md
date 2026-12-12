@@ -7,7 +7,7 @@ These limitations are acceptable for Private Alpha if they are clearly communica
 - AnxOS Control Center is Private Alpha.
 - Do not present it as public beta, stable, or v1.0-ready.
 - No version bump, tag, or GitHub Release should be created for readiness-only documentation changes.
-- Current source identity is Version 2.0 Build 219, Private Alpha, per
+- Current source identity is Version 2.1 Build 220, Private Alpha, per
   `release.json`. Historical build-numbered reports are evidence for their named
   artifacts only; see `DOCUMENTATION_INDEX.md`. Availability of matching
   candidate artifacts must be proven separately and is not inferred from source
@@ -28,11 +28,34 @@ These limitations are acceptable for Private Alpha if they are clearly communica
 - Do not run the Agent as root just to bypass file, Docker, or provider permissions.
 - Local Agent automatic pairing is separate from remote Agent token workflows. Do not ask normal users to copy Local Agent tokens.
 
+## Build 220
+
+- **Blueprint servers on different computers are not connected to each other.**
+  The order between them is kept across computers, but AnxHost doesn't set up
+  addresses, tunnels or firewall rules between them.
+- **You choose the computer for every server.** AnxHost never picks or moves one.
+  Moving a server that exists is still done with Move or a backup.
+- **Comparing with a Blueprint covers what a Blueprint sets**: which servers
+  there are, their memory, ports, start-up settings and backup schedules. Game
+  settings, mods and files inside a server are yours and are not compared.
+  Docker services are compared for existence only. Nothing is ever removed or
+  replaced by it; a server that is gone or different is reported.
+- **Fleet Health shows what each Agent reports.** It refreshes every 30 seconds
+  while the app is open; it keeps no history and sends no alerts when the app is
+  closed. A pending restart is only known on Debian and Ubuntu with a Build 220
+  Agent.
+- **"What can I do?" explains, it doesn't repair.** It knows the cause only when
+  a computer or Windows said so; everything else is listed as possible.
+- **Updating from Build 219 can't confirm every save.** Build 219's Helper asks
+  its servers to save and stop, but counts one it had to close as stopped. Setup
+  says so. Updates from Build 220 on report it.
+- **Agents are updated one at a time, from this app, on Linux only.** A computer
+  with servers running under its Agent has to wait until they are stopped.
+
 ## Build 219
 
-- **A Blueprint deploys to one computer.** Multi-computer environments are not
-  part of this build. A deployment installs; editing the Blueprint later does
-  not change servers it already created.
+- **A Blueprint deployed to one computer** in Build 219; Build 220 changed that.
+  Editing a Blueprint never changes servers it already created by itself.
 - **Blueprints only use reviewed Marketplace templates.** Templates that need a
   local file, program arguments or a destination path cannot be in a
   Blueprint. Docker-based services need Docker already installed
