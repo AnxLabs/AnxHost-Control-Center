@@ -320,7 +320,8 @@ function normalizeNameList(value) {
 function normalizeContainer(container) {
   const status = container.Status || container.State || null;
   const rawPorts = container.Ports || null;
-  const health = String(status || "").match(/\((healthy|unhealthy|starting)\)/i)?.[1] || container.Health || null;
+  // "Up 2 hours (healthy)", and "Up 3 seconds (health: starting)".
+  const health = String(status || "").match(/\((?:health: )?(healthy|unhealthy|starting)\)/i)?.[1]?.toLowerCase() || container.Health || null;
   return {
     labels: normalizeListedLabels(container.Labels),
     mounts: normalizeNameList(container.Mounts),

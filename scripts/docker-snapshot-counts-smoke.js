@@ -13,6 +13,11 @@
 //      Images and Volumes stay "—"
 //   C5 the same on This PC, which skips agentClient
 //   C6 the health diagnostics don't record an unknown count as 0
+// The selected container's details (ANXH-BL-3), followed the same way:
+//   C7 Health and Restart policy are Docker's real values, per container
+//   C8 "none", "not read yet", "couldn't be read" and "unhealthy" read differently
+//   C9 a late reply for another container or computer never fills the panel
+//   C10 a remote container keeps its health, labels and storage
 // Run: node scripts/docker-snapshot-counts-smoke.js
 
 const assert = require("assert");
@@ -45,6 +50,7 @@ childProcess.execFile = function fakeExecFile(command, args, options, callback) 
     "volume ls": state.volumes,
     "network ls": state.networks,
     "system df": [],
+    inspect: state.inspect instanceof Error ? state.inspect : JSON.stringify((state.inspect || []).filter((entry) => entry.Id.startsWith(args[1]))),
   };
   const reply = replies[key];
   setImmediate(() => {
@@ -155,6 +161,123 @@ async function run() {
     assert.strictEqual(captured.networkCount, 3);
     assert.strictEqual(captured.containerCounts.stopped, 1);
   });
+
+  // ---- The details panel ----
+  const id = (letter) => letter.repeat(64);
+  const inspected = (letter, policy, health, running = true) => ({
+    Id: id(letter),
+    State: { Status: running ? "running" : "exited", ...(health ? { Health: { Status: health, FailingStreak: 0, Log: [] } } : {}) },
+    HostConfig: { RestartPolicy: policy },
+  });
+  const listed = (letter, status) => ({ ...container(letter, true), Status: status });
+  const detailed = {
+    containers: [
+      listed("a", "Up 2 hours"),
+      listed("b", "Up 2 hours (healthy)"),
+      listed("c", "Up 2 hours (unhealthy)"),
+      listed("d", "Up 3 seconds (health: starting)"),
+      listed("e", "Exited (0) 3 hours ago"),
+    ],
+    images: [], volumes: [], networks: [],
+    inspect: [
+      inspected("a", { Name: "unless-stopped", MaximumRetryCount: 0 }),
+      inspected("b", { Name: "always", MaximumRetryCount: 0 }, "healthy"),
+      inspected("c", { Name: "on-failure", MaximumRetryCount: 5 }, "unhealthy"),
+      inspected("d", { Name: "no", MaximumRetryCount: 0 }, "starting"),
+      inspected("e", { Name: "", MaximumRetryCount: 0 }, "healthy", false),
+    ],
+  };
+  const region = (from, to) => appSource.slice(appSource.indexOf(from), appSource.indexOf(to, appSource.indexOf(from)));
+  // The real panel functions, with a stand-in for the screen and the computer.
+  function createPanel(inspect) {
+    const context = {
+      window: { AnxDockerContainerFacts: require(path.join(root, "src/shared/dockerContainerFacts.js")) },
+      screen: {}, inspect, computer: "anxlab", snapshot: null, Date, Number, String,
+    };
+    vm.runInNewContext(`
+      let selectedDockerContainerId = null; let dockerContainerFacts = null; const DOCKER_CONTAINER_FACTS_MAX_AGE_MS = 30000;
+      const dockerWorkspaceState = { ready: true };
+      const getSelectedNodeId = () => computer; const getNodeRequestContext = () => ({ nodeId: computer });
+      const getDockerContainerTarget = (entry) => entry?.id || entry?.name || null;
+      const findDockerContainer = (wanted) => snapshot.containers.find((entry) => entry.id === wanted) || null;
+      const getDesktopApiState = () => ({ hasDocker: true, api: { docker: { inspectContainer: (target, options) => inspect(target, options) } } });
+      const withTimeout = (promise) => promise; const setDockerDetail = (name, value) => { screen[name] = value; };
+      ${region("function getDockerContainerFactsKey(", "function setDockerTab(")}
+      open = (wanted) => { selectedDockerContainerId = wanted; const entry = findDockerContainer(wanted); renderDockerContainerFacts(entry); return refreshDockerContainerFacts(entry); };
+    `, context);
+    return context;
+  }
+  const short = (letter) => letter.repeat(12);
+  const panelValues = (panel) => [panel.screen.health, panel.screen.restart];
+
+  await check("C7", "Health and Restart policy are Docker's values, per container", async () => {
+    const panel = createPanel((target) => agentClient.inspectDockerContainer(target, config));
+    panel.snapshot = await throughAgent(detailed);
+    const seen = {};
+    for (const letter of "abcde") {
+      await panel.open(panel.snapshot.containers.find((entry) => entry.id.startsWith(letter)).id);
+      seen[letter] = panelValues(panel);
+    }
+    assert.deepStrictEqual(seen, {
+      a: ["No health check", "Unless stopped"],
+      b: ["Healthy", "Always"],
+      c: ["Unhealthy", "On failure (up to 5 times)"],
+      d: ["Starting (health check has not passed yet)", "Never restarts by itself"],
+      e: ["Healthy", "Never restarts by itself"],
+    });
+  });
+
+  await check("C8", "none, not read yet and couldn't be read are different", async () => {
+    let finish;
+    const panel = createPanel(() => new Promise((resolve, reject) => { finish = { resolve, reject }; }));
+    panel.snapshot = await throughAgent(detailed);
+    const opened = panel.open(panel.snapshot.containers[0].id);
+    assert.deepStrictEqual(panelValues(panel), ["Checking...", "Checking..."]);
+    finish.reject(new Error("offline"));
+    await opened;
+    assert.deepStrictEqual(panelValues(panel), ["Couldn't be read", "Couldn't be read"]);
+    // The list itself says this one is unhealthy, whatever inspect answers.
+    const unhealthy = panel.open(panel.snapshot.containers[2].id);
+    assert.strictEqual(panel.screen.health, "Unhealthy");
+    finish.resolve({ inspect: [] });
+    await unhealthy;
+    assert.deepStrictEqual(panelValues(panel), ["Unhealthy", "Couldn't be read"]);
+  });
+
+  await check("C9", "a late reply never fills another container's or computer's panel", async () => {
+    const waiting = [];
+    const panel = createPanel((target, options) => new Promise((resolve) => waiting.push({ target, options, resolve })));
+    panel.snapshot = await throughAgent(detailed);
+    const answer = (entry, letter) => entry.resolve({ inspect: detailed.inspect.filter((row) => row.Id.startsWith(letter)) });
+    const [a, b] = panel.snapshot.containers.map((entry) => entry.id);
+    const first = panel.open(a);
+    const second = panel.open(b);
+    answer(waiting[1], "b");
+    await second;
+    answer(waiting[0], "a");
+    await first;
+    assert.deepStrictEqual(panelValues(panel), ["Healthy", "Always"]);
+    // The same container ID on another computer is read again, for that computer.
+    panel.computer = "node-01";
+    const other = panel.open(b);
+    assert.strictEqual(waiting[2].options.nodeId, "node-01");
+    assert.strictEqual(panel.screen.restart, "Checking...");
+    answer(waiting[2], "b");
+    await other;
+    // Redrawing the list every few seconds doesn't ask again.
+    await panel.open(b);
+    assert.strictEqual(waiting.length, 3);
+  });
+
+  await check("C10", "a remote container keeps its health, labels and storage", async () => {
+    const label = "com.docker.compose.project";
+    const snapshot = await throughAgent({ ...detailed, containers: [{ ...listed("b", "Up 2 hours (healthy)"), Labels: `${label}=media`, Mounts: "media-data", Networks: "bridge" }] });
+    const [entry] = snapshot.containers;
+    assert.strictEqual(entry.health, "healthy");
+    assert.strictEqual(entry.labels[label], "media");
+    assert.deepStrictEqual([entry.mounts, entry.networks], [["media-data"], ["bridge"]]);
+    assert.strictEqual(short("b"), entry.id);
+  });
 }
 
 run().catch((error) => {
@@ -166,5 +289,5 @@ run().catch((error) => {
   fs.rmSync(temp, { recursive: true, force: true });
   const passed = results.filter(Boolean).length;
   console.log(`Docker snapshot counts smoke: ${passed}/${results.length} passed.`);
-  process.exitCode = results.length === 6 && passed === 6 ? 0 : 1;
+  process.exitCode = results.length === 10 && passed === 10 ? 0 : 1;
 });

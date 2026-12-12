@@ -1166,6 +1166,10 @@ let latestFilesListing = null;
 let latestFilesListingAt = 0;
 let latestFileDocument = null;
 let selectedDockerContainerId = null;
+// What `docker inspect` says about the container whose details are open:
+// { key, state, read: "loading" | "ready" | "failed", at, facts }.
+let dockerContainerFacts = null;
+const DOCKER_CONTAINER_FACTS_MAX_AGE_MS = 30 * 1000;
 let dockerActiveTab = "overview";
 let dockerLogsVisibleText = "";
 let dockerStatsTimerId = null;
@@ -13080,12 +13084,56 @@ function setDockerDetails(container = null) {
   setDockerDetail("status", formatDockerValue(container.status || container.state));
   setDockerDetail("image", formatDockerValue(container.image));
   setDockerDetail("id", formatDockerValue(container.id));
-  setDockerDetail("health", formatDockerValue(container.health));
-  setDockerDetail("restart", formatDockerValue(container.restartPolicy));
+  renderDockerContainerFacts(container);
+  refreshDockerContainerFacts(container);
   setDockerDetail("created", formatDockerValue(container.createdAt));
   setDockerDetail("resources", formatDockerResources(container));
   setDockerDetail("ports", formatDockerPorts(container.ports));
   setDockerDetail("uptime", formatDockerValue(container.runningFor || container.createdAt));
+}
+
+// A container is this container on this computer: the same ID can be listed by
+// two computers that share one Docker.
+function getDockerContainerFactsKey(container) {
+  return `${getSelectedNodeId() || "application-host"}|${getDockerContainerTarget(container) || ""}`;
+}
+
+function renderDockerContainerFacts(container) {
+  const known = dockerContainerFacts?.key === getDockerContainerFactsKey(container) ? dockerContainerFacts : null;
+  const { describeHealth, describeRestartPolicy } = window.AnxDockerContainerFacts;
+  setDockerDetail("health", describeHealth(container.health, known?.facts, known?.read));
+  setDockerDetail("restart", describeRestartPolicy(known?.facts, known?.read));
+}
+
+// The container list is redrawn every few seconds; inspect is read again only
+// for another container, a changed state, or after half a minute.
+async function refreshDockerContainerFacts(container) {
+  const { api, hasDocker } = getDesktopApiState();
+  const target = getDockerContainerTarget(container);
+  if (!hasDocker || !target || !dockerWorkspaceState?.ready) return;
+  const key = getDockerContainerFactsKey(container);
+  const state = container.state || container.status || "";
+  const known = dockerContainerFacts?.key === key ? dockerContainerFacts : null;
+  if (known && known.state === state && (known.read === "loading" || Date.now() - known.at < DOCKER_CONTAINER_FACTS_MAX_AGE_MS)) return;
+  const request = { key, state, at: Date.now(), read: "loading", facts: known?.facts || null };
+  dockerContainerFacts = request;
+  const requestContext = getNodeRequestContext("docker-container-facts");
+  let facts = null;
+  try {
+    facts = window.AnxDockerContainerFacts.readInspectFacts(await withTimeout(
+      api.docker.inspectContainer(target, { nodeId: requestContext.nodeId }),
+      12000,
+      "Docker inspect did not respond before the request timed out.",
+      "DOCKER_REQUEST_TIMEOUT",
+    ));
+  } catch {
+    facts = null;
+  }
+  // Another container, another computer or a newer read owns the panel now.
+  if (dockerContainerFacts !== request) return;
+  dockerContainerFacts = { ...request, facts, read: facts ? "ready" : "failed", at: Date.now() };
+  const shown = findDockerContainer(selectedDockerContainerId);
+  if (shown && getDockerContainerFactsKey(shown) === key) renderDockerContainerFacts(shown);
 }
 
 function setDockerTab(tabName) {
