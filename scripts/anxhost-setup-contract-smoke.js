@@ -243,6 +243,14 @@ check("S13 the engine never shows NSIS's verifying window", () => {
   assert(!/^\s*CRCCheck\s+force/im.test(nsh), "installer.nsh does not force the CRC check (/NCRC would be ignored)");
 });
 
+check("S14 Setup's Windows file version follows the release", () => {
+  // Build 220 RC1: build.rs had 2.0.0 written in, so a 2.1 Setup said 2.0.0.220.
+  const build = read("windows", "setup", "build.rs");
+  assert(!/\d+\.\d+\.\d+\.\{build\}/.test(build), "no version number is written into build.rs");
+  assert(/set\("FileVersion", &format!\("\{major\}\.\{minor\}\.0\.\{build\}"\)\)/.test(build), "the text comes from the release version");
+  for (const field of ["FILEVERSION", "PRODUCTVERSION"]) assert(build.includes(`VersionInfo::${field}, numeric`), `the numeric ${field} is set too`);
+});
+
 for (const line of results) console.log(line);
 const failed = results.filter((line) => line.startsWith("FAIL")).length;
 if (failed) {

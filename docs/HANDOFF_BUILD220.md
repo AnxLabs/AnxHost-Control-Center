@@ -130,3 +130,37 @@ Read-only check of the owner's computers on 2026-12-11:
    Build 219's.
 3. Sandbox acceptance, `docs/anxhost/UPGRADE_ACCEPTANCE_220.md` part 2.
 4. Ask before installing RC1 on the owner's PC.
+
+## RC1 (signed): run 48944361088, commit `dbb7090e`
+
+The owner approved the push and RC1 on 2026-12-12. `dev` was fast-forwarded
+`056f5a57..dbb7090e` (14 commits) and built by `windows-release.yml`
+(workflow_dispatch; publish skipped, nothing released). All jobs green: static
+validation, RC validation (459 of 459 on Linux), Windows (signed), Linux.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `AnxOS-Control-Center-Setup-2.1-build220.exe` (441,718,552 bytes) | `bf9088db4fa68f0ba30f18b2314651c7ab0fe1b4843b02917933b4ca2ebefc95` |
+| `AnxOS-Control-Center-2.1-build220-portable.exe` (439,966,448 bytes) | `becca79148270d7353b50e76bb3e51413a5c5e46a8f934c1cc2759ee31b5395d` |
+| `AnxOS-Control-Center-2.1-build220.deb` | `e74a0ce7fcbd620e69ac0b90fc908993a33c20d0a7fbc9542a30d3ee94c31d9e` |
+| `AnxOS-Control-Center-2.1-build220.AppImage` | `8701827933e114ec1f9ceca58d526a9ceaf0880e3a53bad664f4672c823f562a` |
+| `AnxOS-Agent-2.1-build220.deb` | `2d2e9379f41ff681b0f26720673c6259cc42e8e3764bf2c4485465ca4573a632` |
+
+- Setup and portable: Authenticode Valid, timestamped, `CN=Anjo ROSIMO, O=Anjo ROSIMO`,
+  chain built with an online revocation check (EOC CA 03, PCA 2021, Root 2020).
+- Sizes are within 110 KB of the published Build 219 files. `latest.yml` and
+  `latest-linux.yml` match the files' SHA-512 and size; the Agent's `.sha256` matches.
+- Agent package against 219's: only Build 220 source files, `control` and
+  `agent-release.json` (`2.1-build220` from `dbb7090e`, clean tree) differ. Maintainer
+  scripts are identical; no CR byte outside `node_modules`.
+- CI's package check found 0 unresolved requires in the AppImage, the `.deb` and the
+  Windows app. All 31 app files changed in Build 220 are in the `.deb` unchanged.
+- Files: `artifacts/build220-rc1-run48944361088` in this worktree (ignored by Git).
+
+**RC1 can't be the release.** Its Setup shows Windows file version 2.0.0.220, because
+`build.rs` had 2.0.0 written in. Cosmetic; nothing reads it. It now follows
+`release.json` (`anxhost-setup-contract:smoke` S14; a local build reads 2.1.0.220).
+That needs an RC2. RC1 is otherwise complete, so part 2 of the update acceptance can
+run on it first, in Windows Sandbox, and everything found goes into one RC2.
+
+No RC1 installer has been started. That needs the owner's `confirmed`.

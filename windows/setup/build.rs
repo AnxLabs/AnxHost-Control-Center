@@ -60,7 +60,7 @@ fn main() {
   // The build being installed.
   let artifact = env("ANXHOST_SETUP_ARTIFACT_VERSION").unwrap_or_else(|| {
     let release: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(repo.join("release.json")).unwrap()).unwrap();
-    format!("{}-build{}", release["version"].as_str().unwrap_or("2.0"), release["build"])
+    format!("{}-build{}", release["version"].as_str().expect("release.json version"), release["build"])
   });
   println!("cargo:rerun-if-changed=../../release.json");
   let build = artifact.rsplit("-build").next().unwrap_or("").to_string();
@@ -89,7 +89,13 @@ fn main() {
   res.set("LegalCopyright", "AnxLabs");
   res.set("OriginalFilename", "AnxHost Setup.exe");
   res.set("ProductVersion", &artifact);
-  res.set("FileVersion", &format!("2.0.0.{build}"));
+  // "2.1-build220" -> 2.1.0.220, as text and as the number Windows compares.
+  let (major, minor) = artifact.split("-build").next().and_then(|v| v.split_once('.')).expect("artifact version is MAJOR.MINOR-buildN");
+  let part = |value: &str| value.parse::<u16>().map(u64::from).expect("numeric version part");
+  let numeric = part(major) << 48 | part(minor) << 32 | part(&build);
+  res.set("FileVersion", &format!("{major}.{minor}.0.{build}"));
+  res.set_version_info(tauri_winres::VersionInfo::FILEVERSION, numeric);
+  res.set_version_info(tauri_winres::VersionInfo::PRODUCTVERSION, numeric);
   res.set_manifest_file("setup.manifest");
   res.compile().expect("Setup resources");
 }
