@@ -45,7 +45,54 @@
     ];
   }
 
-  function list(title, items, kind) {
+  // Which explanations are open. A check that changes a row draws it again.
+  const openHelp = new Set();
+
+  // What it means and what can be done (src/shared/recoveryAdvisor.js). What is
+  // confirmed and what is only possible are never mixed. The buttons use the
+  // app's own screens and actions (app.js), each with its own checks.
+  function helpFor(nodeId, code, help) {
+    if (!help || !(help.certain.length || help.possible.length || help.steps.length || help.actions.length)) return null;
+    const key = `${nodeId}\u0000${code}`;
+    const details = el("details", "ahx-disclosure fleet-health__help");
+    details.dataset.fleetHelp = code;
+    details.open = openHelp.has(key);
+    details.addEventListener("toggle", () => {
+      if (!details.isConnected) return;
+      if (details.open) openHelp.add(key);
+      else openHelp.delete(key);
+    });
+    const body = el("div", "fleet-health__help-body");
+    const section = (title, lines) => {
+      if (!lines.length) return;
+      const items = el("ul");
+      lines.forEach((line) => {
+        const item = el("li", "", typeof line === "string" ? line : line.text);
+        if (line.evidence) item.append(el("small", "", `How AnxHost knows: ${line.evidence}`));
+        items.append(item);
+      });
+      body.append(el("h5", "", title), items);
+    };
+    section("Confirmed", help.certain);
+    section(help.certain.length ? "Possible reasons" : "Possible reasons (not confirmed)", help.possible);
+    section("What you can do", help.steps);
+    if (help.actions.length) {
+      const actions = el("div", "settings-actions");
+      help.actions.forEach((action) => {
+        const button = el("button", "inline-action", action.label);
+        button.type = "button";
+        button.dataset.fleetHelpAction = action.id;
+        button.dataset.fleetHelpNode = nodeId;
+        if (action.instanceId) button.dataset.fleetHelpInstance = action.instanceId;
+        actions.append(button);
+      });
+      body.append(actions);
+    }
+    details.append(el("summary", "", "What can I do?"), body);
+    return details;
+  }
+
+  function list(nodeId, title, items, kind) {
     const section = el("div", `fleet-health__list fleet-health__list--${kind}`);
     section.append(el("h4", "", title));
     const body = el("ul");
@@ -54,6 +101,8 @@
       row.dataset.fleetItem = item.code;
       if (item.severity) row.dataset.severity = item.severity;
       row.append(el("strong", "", item.title), el("span", "", item.detail));
+      const help = helpFor(nodeId, item.id ? `${item.code}:${item.id}` : item.code, item.help);
+      if (help) row.append(help);
       body.append(row);
     });
     section.append(body);
@@ -70,6 +119,8 @@
     if (entry?.group) names.append(el("small", "", `Group: ${entry.group}`));
     header.append(names, el("span", `status-pill status-pill--${TONES[computer.state] || "planned"} fleet-health__state`, computer.stateLabel));
     row.append(header, el("p", "fleet-health__headline", computer.headline));
+    const connectionHelp = helpFor(computer.nodeId, "CONNECTION", computer.help);
+    if (connectionHelp) row.append(connectionHelp);
     if (computer.lastKnownNote) row.append(el("p", "fleet-health__last-known", computer.lastKnownNote));
 
     const grid = el("dl", "fleet-health__facts");
@@ -84,8 +135,8 @@
       grid.append(cell);
     });
     row.append(grid);
-    if (computer.issues.length) row.append(list("Problems", computer.issues, "issues"));
-    if (computer.maintenance.length) row.append(list("To plan", computer.maintenance, "maintenance"));
+    if (computer.issues.length) row.append(list(computer.nodeId, "Problems", computer.issues, "issues"));
+    if (computer.maintenance.length) row.append(list(computer.nodeId, "To plan", computer.maintenance, "maintenance"));
     return row;
   }
 
@@ -98,8 +149,20 @@
       const current = existing.get(entry.nodeId);
       return current?.isEqualNode(row) ? current : row;
     });
+    // Focus inside a row that is drawn again goes back to the same control.
+    const active = root.document.activeElement;
+    const focusKey = container.contains(active) ? controlKey(active) : "";
     if (rows.length === container.children.length && rows.every((row, index) => container.children[index] === row)) return;
     container.replaceChildren(...rows);
+    if (focusKey && !container.contains(root.document.activeElement)) {
+      [...container.querySelectorAll("summary, button")].find((control) => controlKey(control) === focusKey)?.focus({ preventScroll: true });
+    }
+  }
+
+  function controlKey(control) {
+    const row = control.closest("[data-fleet-node-id]");
+    const help = control.closest("[data-fleet-help]");
+    return row && help ? [row.dataset.fleetNodeId, help.dataset.fleetHelp, control.tagName, control.dataset.fleetHelpAction || "", control.dataset.fleetHelpInstance || ""].join("\u0000") : "";
   }
 
   root.AnxFleetHealthPanel = { render };

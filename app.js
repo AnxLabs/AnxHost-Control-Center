@@ -42691,6 +42691,65 @@ function renderFleetSummary() {
   }
 }
 
+// The buttons under "What can I do?" (Build 220-E). Each one is a screen or an
+// action the app already has, for the computer the advice is about.
+async function handleFleetHelpAction(action, nodeId, instanceId = "") {
+  if (action === "check") {
+    document.querySelector('[data-fleet-action="refresh"]')?.click();
+    return;
+  }
+  if (action === "reconnect" || action === "repair") {
+    await handleNodeCardAction(action, nodeId);
+    refreshFleetSummary();
+    return;
+  }
+  if (action === "connection") {
+    openNodeRoutesModal(nodeId);
+    return;
+  }
+  if (action === "retry-tunnel") {
+    try {
+      const result = await getDesktopApiState().api.nodes.reconnectTunnel(nodeId);
+      if (result?.ok === false) throw Object.assign(new Error(result.error?.message || "The tunnel could not reconnect."), { code: result.error?.code });
+      showToast("Trying the tunnel again. This computer shows up here when it answers.", "info");
+    } catch (error) {
+      showToast(normalizeIpcErrorMessage(error, "The tunnel could not reconnect."), "error");
+    }
+    return;
+  }
+  if (action === "agent-control") {
+    showPage("agent-control");
+    return;
+  }
+  if (action === "blueprints") {
+    showPage("blueprints");
+    window.AnxBlueprintsPage?.showDeployments?.();
+    return;
+  }
+  if (action === "updates") {
+    showPage("settings");
+    setActiveSettingsCategory("updates", '[data-settings-category="updates"]');
+    return;
+  }
+  if (action === "server") {
+    await openServerUpdateRow({ nodeId, instanceId });
+    return;
+  }
+  // These pages show the selected computer, so it is selected first.
+  if (action !== "docker" && action !== "backups") return;
+  if (getSelectedNodeId() !== nodeId) {
+    if (!(await confirmSwitchInstance(null))) return;
+    await selectNode(nodeId);
+    if (getSelectedNodeId() !== nodeId) return;
+  }
+  showPage(action);
+}
+
+fleetRows?.addEventListener("click", (event) => {
+  const button = event.target.closest?.("[data-fleet-help-action]");
+  if (button) handleFleetHelpAction(button.dataset.fleetHelpAction, button.dataset.fleetHelpNode, button.dataset.fleetHelpInstance);
+});
+
 // ---------------------------------------------------------------------------
 // V2-H bullet 2: Network inventory (Nodes page).
 // The Agent host already reported interfaces, listening ports, and

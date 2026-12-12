@@ -12,6 +12,11 @@
 //   H3 a background check doesn't rebuild rows whose content is the same
 //   H4 Home names a failed server on a computer that isn't selected
 //   H5 the panel fits at 1280 and 760 px; no text is cut off
+//   R1 "What can I do?": what is confirmed, what is possible and the steps;
+//      a button opens the failed server on its own computer
+//   R2 an explanation stays open, with focus, when a check draws the row again
+//   R3 a computer that stops answering gets reasons; nothing is confirmed that
+//      isn't known
 //   P1 Blueprints: a computer per service; nothing is preselected; the review
 //      and the result name the computer of each service; each install went to
 //      the computer chosen for it
@@ -126,10 +131,43 @@ async function main() {
     check("H2", offlineRow.facts["Game servers"].value === "1 of 1 running" && /^Last known, /.test(offlineRow.facts["Game servers"].note) && /^Last known, /.test(offlineRow.facts.Storage.note), "its last figures stay, each marked as last known");
     check("H2", (await readRow(page, "attic")).facts.Storage.note === "", "the other computers' figures aren't marked");
     await shot(page, "h2-offline");
+    const silent = page.locator('[data-fleet-node-id="rented"] [data-fleet-help="CONNECTION"]');
+    await silent.locator("summary").click();
+    const why = await silent.innerText();
+    check("R3", /Nothing answers at 127\.0\.0\.1:\d+ on this PC, where AnxHost expects Rented server\./.test(why) && /Possible reasons/.test(why) && !/Rented server is off/.test(why), `an offline computer: ${why.replace(/\s+/g, " ").slice(0, 160)}`);
+    await shot(page, "r3-offline");
+    await silent.locator("summary").click();
     await rented.start();
     await checkNow(page);
     const back = await readRow(page, "rented");
     check("H2", back.state === "healthy" && back.lastKnown === "" && back.facts.Storage.note === "", `it recovers by itself (${back.badge})`);
+
+    // ---------------------------------------------------------------- R1-R2
+    const help = (nodeId, code) => page.locator(`[data-fleet-node-id="${nodeId}"] [data-fleet-help="${code}"]`);
+    attic.state.instances = [{ id: "valheim", displayName: "Valheim", state: "Failed", processState: "Failed", healthState: "crashed", processRunning: false, failureReason: "PORT_IN_USE" }];
+    await checkNow(page);
+    const failedHelp = help("attic", "SERVERS_FAILED");
+    const closedFirst = await failedHelp.evaluate((node) => !node.open);
+    await failedHelp.locator("summary").click();
+    const said = await failedHelp.innerText();
+    check("R1", closedFirst && /Confirmed\s+Valheim: its port is already taken\.\s+How AnxHost knows: Read from the server's own output or its start check\./.test(said) && /What you can do\s+Stop the other program/.test(said) && !/Possible/.test(said), `a failed server: ${said.replace(/\s+/g, " ").slice(0, 140)}`);
+    await shot(page, "r1-help");
+    await failedHelp.locator("summary").focus();
+    attic.state.stats = { ...attic.state.stats, disk: { mount: "/", total: 100 * GB, free: 2 * GB, percent: 98 } };
+    await checkNow(page);
+    await failedHelp.locator("summary").focus();
+    attic.state.stats = { ...attic.state.stats, disk: { mount: "/", total: 100 * GB, free: 1 * GB, percent: 99 } };
+    await page.evaluate(() => refreshFleetSummary());
+    const redrawn = await page.evaluate(() => {
+      const row = document.querySelector('[data-fleet-node-id="attic"]');
+      const details = row.querySelector('[data-fleet-help="SERVERS_FAILED"]');
+      return { storage: row.textContent.includes("99%"), open: details.open, focused: document.activeElement === details.querySelector("summary") };
+    });
+    check("R2", redrawn.storage && redrawn.open && redrawn.focused, `after the row was drawn again: ${JSON.stringify(redrawn)}`);
+    await failedHelp.locator('[data-fleet-help-action="server"]').click();
+    const opened = await waitFor(page, () => getSelectedNodeId() === "attic" && window.getActivePageName() === "instances" && selectedInstanceId === "valheim", null, "the failed server", 60).then(() => true, () => false);
+    check("R1", opened, "its button opens that server on its own computer");
+    await page.evaluate(async () => { await selectNode("qa"); window.showPage("nodes"); });
 
     // ---------------------------------------------------------------- H5
     for (const width of [1280, 760]) {

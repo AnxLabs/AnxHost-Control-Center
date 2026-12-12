@@ -782,6 +782,17 @@ async function getHelperRestore() {
   return resolveHelperRestore(await getServiceState());
 }
 
+// For the fleet view: is this installation's Helper set up, and running?
+// Reads only. null when Windows or systemd can't tell, or the task belongs to
+// another installation of AnxHost. On Linux the Agent can also run as a system
+// service this doesn't look at, so only a valid user unit says anything.
+async function getHelperState() {
+  const service = await getServiceState();
+  if (!service?.supported || service.registrationStatus === "unverifiable") return null;
+  if (service.type === "windows-scheduled-task" ? service.installed && !backgroundServiceBelongsToThisInstallation(service) : !service.valid) return null;
+  return { installed: service.installed === true, active: service.active === true };
+}
+
 // Starts the Helper when its startup task is still there, which needs no
 // administrator approval. Otherwise registers the task the way Setup does: the
 // script shipped with this installation, for this installation's executable.
@@ -2812,6 +2823,7 @@ module.exports = {
   getRuntimeConfigPath,
   getStatus,
   getHelperRestore,
+  getHelperState,
   restoreHelperTask,
   installService,
   installLocalAgent,

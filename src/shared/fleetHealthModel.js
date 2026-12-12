@@ -114,6 +114,8 @@ function connectionIssue(status, name, connection) {
 //   connection: { status, manualDisconnect, lastSeen, checkedAt, message },
 //   agentBuild, desktopBuild,
 //   resources, servers, containers   (from the readers above) or null,
+//   dockerHad: { total, readAt } of the last container list that was read,
+//   deployments: unfinished Blueprint deployments on this computer,
 //   dockerState: "ok" | "not-installed" | "not-running" | "off" |
 //     "unavailable" | "not-read",
 //   readErrors: { resources, servers, containers }  (text) }
@@ -168,8 +170,18 @@ function describeComputer(input = {}, { now = Date.now(), stabilizer = null } = 
     if (containers.restarting.length) issues.push({ code: "CONTAINERS_RESTARTING", severity: "warning", title: `${plural(containers.restarting.length, "container")} restarting again and again`, detail: dated(containers, `${names(containers.restarting)}.`) });
   }
 
+  // Docker that was never used is nobody's problem. Containers that were there
+  // and can't run now are.
+  if (answered && input.dockerState === "not-running" && input.dockerHad?.total > 0) {
+    issues.push({ code: "DOCKER_STOPPED", severity: "warning", title: "Docker has stopped", detail: `${plural(input.dockerHad.total, "container")} ${input.dockerHad.total === 1 ? "was" : "were"} there ${age(input.dockerHad.readAt)}. None of them can run until Docker does.` });
+  }
+
   // Things to plan, not problems.
   const maintenance = [];
+  for (const deployment of input.deployments || []) {
+    const left = deployment.services.filter((service) => service.state !== "done" && service.state !== "removed").map((service) => service.name);
+    maintenance.push({ code: "DEPLOYMENT_UNFINISHED", id: deployment.id, title: `"${deployment.blueprintName}" isn't fully installed`, detail: `${deployment.state === "interrupted" ? "Interrupted" : "Stopped"} before ${names(left)} ${left.length === 1 ? "was" : "were"} installed.` });
+  }
   if (answered && resources?.rebootRequired === true) maintenance.push({ code: "REBOOT_REQUIRED", title: "A restart of the computer is waiting", detail: `The system asks for a restart to finish its updates${resources.rebootPackages.length ? ` (${resources.rebootPackages.join(", ")})` : ""}. Stop its servers first. AnxHost never restarts a computer.` });
   const comparison = input.agentBuild && input.desktopBuild ? buildIdentity.compareAgentArtifactVersions(input.agentBuild, input.desktopBuild) : null;
   if (comparison !== null && comparison < 0) maintenance.push({ code: "AGENT_UPDATE", title: "An Agent update is available", detail: `${buildLabel(input.agentBuild)} is installed and ${buildLabel(input.desktopBuild)} is available. Updating restarts the Agent, which stops the servers it runs itself.` });

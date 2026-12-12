@@ -11,6 +11,7 @@
 // totals.
 const agentClient = require("./agentClient");
 const fleetHealth = require("../shared/fleetHealthModel");
+const { adviseConnection, adviseItem } = require("../shared/recoveryAdvisor");
 const { createHealthStabilizer } = require("../shared/healthStability");
 const { normalizeAgentArtifactVersion, readDesktopBundledAgentArtifactVersion } = require("../shared/agentBuildIdentity");
 const {
@@ -20,6 +21,7 @@ const {
   getAllNodesSync,
   getNode,
   getNodeAgentConfig,
+  isExplicitLocalAgentNode,
   reconnectNode,
 } = require("./nodeService");
 
@@ -32,6 +34,9 @@ const FLEET_JOB_SAMPLE_LIMIT = 100;
 // The fleet is read every 30 s while a window is open. Docker starts a process
 // on each read, so it is asked at most this often.
 const FLEET_DOCKER_READ_MS = 60 * 1000;
+// Asking Windows about the Helper starts a process too, and is only done while
+// this PC's own Agent doesn't answer.
+const HELPER_READ_MS = 60 * 1000;
 const FLEET_BATCH_MAX_TARGETS = 100;
 
 const FLEET_ACTIONS = new Set(["start", "stop"]);
@@ -151,6 +156,7 @@ function resetFleetHealth() {
   lastFacts.clear();
   incidentStarts.clear();
   stabilizer = createHealthStabilizer();
+  helperRead = { at: 0, value: null };
 }
 
 // `check` is the health check this pass just made; it carries the resource
@@ -181,7 +187,8 @@ async function readDocker(config, options, previous, readErrors) {
     if (response?.daemonRunning === false) return { dockerState: "not-running", containers: null };
     const containers = Array.isArray(response) ? response : response?.containers;
     if (!Array.isArray(containers)) return { dockerState: "unavailable", containers: previous.containers || null };
-    return { dockerState: "ok", containers: fleetHealth.readContainers(containers, new Date().toISOString()) };
+    const read = fleetHealth.readContainers(containers, new Date().toISOString());
+    return { dockerState: "ok", containers: read, dockerHad: { total: read.total, readAt: read.readAt } };
   } catch (error) {
     if (/DOCKER_(DISABLED|NOT_INSTALLED|UNAVAILABLE|DAEMON|NOT_RUNNING)|FEATURE_DISABLED|PERMISSION_DENIED|FORBIDDEN/i.test(String(error?.code || ""))) {
       return { dockerState: "off", containers: null };
@@ -191,8 +198,66 @@ async function readDocker(config, options, previous, readErrors) {
   }
 }
 
+// Is the Helper (the startup task that runs this PC's Agent) there and running?
+// A read; null when it can't be told.
+let helperRead = { at: 0, value: null };
+async function readLocalHelper() {
+  if (Date.now() - helperRead.at < HELPER_READ_MS) return helperRead.value;
+  let value = null;
+  try {
+    value = await require("./agentControlService").getHelperState();
+  } catch {}
+  helperRead = { at: Date.now(), value };
+  return value;
+}
+
+// Unfinished Blueprint deployments, each with the services left on one computer.
+function readUnfinishedDeployments() {
+  try {
+    const { serviceNodeId } = require("../shared/fleetPlan");
+    const byNode = new Map();
+    for (const deployment of require("./blueprintService").listDeployments().deployments) {
+      if (deployment.running || !["interrupted", "partial", "failed"].includes(deployment.state)) continue;
+      for (const service of deployment.services) {
+        if (service.state === "done" || service.state === "removed") continue;
+        const nodeId = serviceNodeId(deployment, service);
+        const list = byNode.get(nodeId) || new Map();
+        const entry = list.get(deployment.id) || { id: deployment.id, blueprintName: deployment.blueprintName, state: deployment.state, services: [] };
+        entry.services.push({ name: service.name, state: service.state, error: service.error ? { message: service.error.message } : null });
+        list.set(deployment.id, entry);
+        byNode.set(nodeId, list);
+      }
+    }
+    return new Map([...byNode].map(([nodeId, list]) => [nodeId, [...list.values()]]));
+  } catch {
+    return new Map();
+  }
+}
+
+function readTunnel(node) {
+  if (node.transport?.type !== "ssh-tunnel") return null;
+  try { return require("./nodeTunnelService").getNodeTunnelService().getStatus(node.id) || null; } catch { return null; }
+}
+
+// What each problem means and what can be done, next to the problem.
+function addAdvice(health, { node, connection, helper, deployments }) {
+  const context = { name: health.name, resources: health.resources, servers: health.servers };
+  health.help = adviseConnection({
+    name: health.name,
+    url: node.agentUrl || node.baseUrl,
+    local: isExplicitLocalAgentNode(node),
+    connection: { ...connection, errorCode: node.lastHealthErrorCode },
+    tunnel: readTunnel(node),
+    helper,
+  });
+  for (const item of [...health.issues, ...health.maintenance]) {
+    item.help = adviseItem(item.code, { ...context, deployment: deployments.find((entry) => entry.id === item.id) });
+  }
+  return health;
+}
+
 // One computer's health, from its own registry entry and its own last facts.
-function describeNodeHealth(node, now = Date.now()) {
+function describeNodeHealth(node, { now = Date.now(), helper = null, deployments = [] } = {}) {
   const key = factsKey(node);
   const facts = lastFacts.get(key) || {};
   const connection = summarizeConnection(node);
@@ -207,6 +272,8 @@ function describeNodeHealth(node, now = Date.now()) {
     servers: facts.servers || null,
     containers: facts.containers || null,
     dockerState: facts.dockerState || "not-read",
+    dockerHad: facts.dockerHad || null,
+    deployments,
     readErrors: facts.readErrors || {},
   }, { now, stabilizer });
   // When each problem was first seen while AnxHost was open.
@@ -218,7 +285,7 @@ function describeNodeHealth(node, now = Date.now()) {
     issue.since = starts.get(issue.code);
   });
   incidentStarts.set(key, starts);
-  return health;
+  return addAdvice(health, { node, connection, helper, deployments });
 }
 
 function forgetRemovedComputers(nodes) {
@@ -420,7 +487,9 @@ async function readFleetSummary(options = {}) {
   // while the others were being read is described by what it is now.
   const nodes = getAllNodesSync().filter((node) => node.kind === "agent");
   forgetRemovedComputers(nodes);
-  const computers = nodes.map((node) => describeNodeHealth(node));
+  const helper = nodes.some((node) => isExplicitLocalAgentNode(node) && node.enabled !== false && node.manualDisconnect !== true && normalizeConnectionStatus(node) === "offline") ? await readLocalHelper() : null;
+  const unfinished = readUnfinishedDeployments();
+  const computers = nodes.map((node) => describeNodeHealth(node, { helper, deployments: unfinished.get(node.id) || [] }));
   return {
     checkedAt: new Date().toISOString(),
     concurrencyLimit: FLEET_CONCURRENCY_LIMIT,

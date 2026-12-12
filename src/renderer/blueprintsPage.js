@@ -1588,6 +1588,10 @@
 
   window.AnxBlueprintsPage = {
     show: () => refresh(),
+    showDeployments: () => {
+      state.tab = "deployments";
+      render();
+    },
     refresh: () => refresh({ quiet: true }),
     hide: () => clearTimeout(state.pollTimer),
   };

@@ -263,3 +263,49 @@
   color: var(--ahx-text-primary);
   font-weight: var(--ahx-weight-semibold);
 }
+
+/* "What can I do?" under a problem (Build 220-E). */
+:root[data-shell="ahx"] .fleet-health__help {
+  width: 100%;
+  min-width: 0;
+  font-size: var(--ahx-text-sm);
+}
+
+:root[data-shell="ahx"] .fleet-health__help > summary {
+  padding: var(--ahx-space-2) var(--ahx-space-3);
+}
+
+:root[data-shell="ahx"] .fleet-health__help-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ahx-space-2);
+  padding: 0 var(--ahx-space-3) var(--ahx-space-3);
+  overflow-wrap: anywhere;
+}
+
+:root[data-shell="ahx"] .fleet-health__help-body h5 {
+  margin: 0;
+  color: var(--ahx-text-muted);
+  font-size: var(--ahx-text-xs);
+}
+
+:root[data-shell="ahx"] .fleet-health__help-body ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ahx-space-1);
+  margin: 0;
+  padding-left: var(--ahx-space-5);
+  list-style: disc;
+}
+
+:root[data-shell="ahx"] .fleet-health__help-body li {
+  display: list-item;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+:root[data-shell="ahx"] .fleet-health__help-body li small {
+  display: block;
+  color: var(--ahx-text-muted);
+}
