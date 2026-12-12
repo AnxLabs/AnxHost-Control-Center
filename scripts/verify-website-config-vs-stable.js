@@ -10,6 +10,8 @@ const path = require("path");
 
 const DEFAULT_STABLE_REPOSITORY = "AnxLabs/AnxOS-Control-Center-Releases";
 const RELEASES_PER_PAGE = 100;
+const GITHUB_API_ORIGIN = "https://api.github.com";
+const REQUEST_TIMEOUT_MS = 30000;
 
 function buildFromTag(value) {
   const match = String(value || "").match(/build[-_.]?(\d+)/i);
@@ -64,17 +66,43 @@ function pickStableRelease(releases) {
     .find((release) => (release.assets || []).some((asset) => /\.(exe|appimage|deb)$/i.test(String(asset?.name || "")))) || null;
 }
 
-async function resolveStableRelease() {
-  if (process.env.STABLE_LATEST_TAG) {
-    return { tag_name: process.env.STABLE_LATEST_TAG };
+// GitHub allows very few anonymous API requests per address, and a hosted runner
+// shares its address: the Build 219 promotion was refused with HTTP 403. The
+// deploy workflow passes its own read-only token here. The token is optional (a
+// local run has none), goes to api.github.com only, and is never printed.
+function releasesRequestHeaders(env = process.env) {
+  const headers = { accept: "application/vnd.github+json", "user-agent": "anxos-deploy-verifier" };
+  const token = String(env.GITHUB_TOKEN || "").trim();
+  if (token) headers.authorization = `Bearer ${token}`;
+  return headers;
+}
+
+async function resolveStableRelease({ env = process.env, fetchImpl = fetch } = {}) {
+  if (env.STABLE_LATEST_TAG) {
+    return { tag_name: env.STABLE_LATEST_TAG };
   }
-  const response = await fetch(`https://api.github.com/repos/${DEFAULT_STABLE_REPOSITORY}/releases?per_page=${RELEASES_PER_PAGE}`, {
-    headers: { accept: "application/vnd.github+json", "user-agent": "anxos-deploy-verifier" },
-  });
+  const unresolved = `Could not resolve the stable latest release from ${DEFAULT_STABLE_REPOSITORY}`;
+  let response;
+  try {
+    response = await fetchImpl(`${GITHUB_API_ORIGIN}/repos/${DEFAULT_STABLE_REPOSITORY}/releases?per_page=${RELEASES_PER_PAGE}`, {
+      headers: releasesRequestHeaders(env),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+  } catch (error) {
+    // Only the error's type: a request error may quote a header it refused.
+    throw new Error(`${unresolved} (${error?.name || "request failed"}).`);
+  }
   if (!response.ok) {
-    throw new Error(`Could not resolve the stable latest release from ${DEFAULT_STABLE_REPOSITORY} (HTTP ${response.status}).`);
+    const limited = (response.status === 403 || response.status === 429) && response.headers?.get?.("x-ratelimit-remaining") === "0";
+    throw new Error(`${unresolved} (HTTP ${response.status}${limited ? ", GitHub API rate limit reached" : ""}).`);
   }
-  const stable = pickStableRelease(await response.json());
+  let releases;
+  try {
+    releases = await response.json();
+  } catch {
+    throw new Error(`${unresolved} (the reply was not valid JSON).`);
+  }
+  const stable = pickStableRelease(releases);
   if (!stable) {
     throw new Error(`No stable (non-prerelease) AnxOS release is currently published in ${DEFAULT_STABLE_REPOSITORY}.`);
   }
@@ -117,7 +145,7 @@ async function main() {
   console.log(`Website config (build ${configBuild}, tag ${configTag}) matches the public stable release ${stable.tag_name}.`);
 }
 
-module.exports = { buildFromTag, configBuildNumber, configReleaseTag, configAssetFileNames, pickStableRelease, resolveStableRelease, DEFAULT_STABLE_REPOSITORY };
+module.exports = { buildFromTag, configBuildNumber, configReleaseTag, configAssetFileNames, pickStableRelease, releasesRequestHeaders, resolveStableRelease, DEFAULT_STABLE_REPOSITORY };
 
 if (require.main === module) {
   main().catch((error) => {

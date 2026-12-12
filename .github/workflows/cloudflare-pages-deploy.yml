@@ -45,6 +45,11 @@ jobs:
 
       - name: Refuse inconsistent or stale website metadata
         working-directory: website-source
+        # The job's own read-only token (contents: read), for this step only. It
+        # lifts GitHub's anonymous API limit; the guard still refuses to deploy
+        # when GitHub cannot be read.
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           node scripts/verify-website-config-vs-stable.js

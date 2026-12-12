@@ -469,6 +469,7 @@
     "build:signing:smoke": "node scripts/build-signing-smoke.js",
     "release:artifacts:smoke": "node scripts/validate-release-artifacts.js --fixture",
     "release-promotion:smoke": "node scripts/release-promotion-smoke.js",
+    "website-deploy-guard:smoke": "node scripts/website-deploy-guard-smoke.js",
     "release:consistency:smoke": "node scripts/release-consistency-smoke.js",
     "agent:package-update:smoke": "node scripts/package-agent-update-smoke.js",
     "agent:update-manager:smoke": "node scripts/agent-update-manager-smoke.js",
