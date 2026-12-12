@@ -47,9 +47,9 @@ Causes found during recovery (evidence in the handoff):
 - **BL-3:** `docker ps` has no restart policy column and shows health only for
   containers with a health check. The details panel prints the missing columns
   as "Unavailable" and never asks `docker inspect`.
-- **BL-5:** the dialog focuses the first radio button, not the checked one. A
-  worse defect beside it: a slow plan for computer A can land after the user
-  chose B, so the review describes A while Deploy sends B.
+- **BL-5:** the dialog focuses the first radio button, not the checked one, so a
+  key press changes the choice. Nothing ties an approval to the plan that was
+  reviewed, which matters once one deployment can use several computers.
 - **BL-8:** a server that ignores its save command is force-ended, and
   `stopInstance` still resolves, so the Agent reports `forced: 0` and Setup says
   it was saved and stopped.

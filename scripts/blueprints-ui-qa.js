@@ -37,6 +37,11 @@
 //   B14 "Open in My Servers" opens the server on the computer it was deployed
 //      to, not a server of that name on the selected computer
 //
+//   B15 the wizard starts on the chosen computer, so Space changes nothing and
+//      the arrow keys move from it (ANXH-BL-5); focus stays in the dialog from
+//      step to step; Back during a slow check, then another computer: the late
+//      reply is dropped, and a deployment that isn't the reviewed one is refused
+//
 // Nothing is installed: in B5 the wizard is never confirmed, and in B13 the
 // installer is a stand-in.
 // Usage: node scripts/blueprints-ui-qa.js
@@ -453,6 +458,67 @@ async function run() {
     fs.writeFileSync(deploymentsFile, JSON.stringify(store));
     await page.evaluate(() => selectNode("application-host"));
     await page.evaluate(() => { showPage("blueprints"); return window.AnxBlueprintsPage.refresh(); });
+    // ------------------------------------------------------------ B15
+    // The second computer in the list is the selected one; the first answers late.
+    await evaluateMain(app, ({ ipcMain }) => {
+      global.__planCalls = [];
+      ipcMain.removeHandler("blueprints:plan");
+      ipcMain.handle("blueprints:plan", async (_event, payload) => {
+        global.__planCalls.push(payload.nodeId);
+        const name = payload.nodeId === "qa" ? "QA Computer" : "Late Computer";
+        if (payload.nodeId !== "qa") await new Promise((resolve) => setTimeout(resolve, 1500));
+        return { ok: true, plan: { blueprintId: payload.blueprintId, reviewKey: "0".repeat(32), computer: { nodeId: payload.nodeId, name, platformLabel: "Linux" }, resources: {}, steps: [{ key: "a", name: "A", dependsOn: [], actions: [] }], findings: [], interruptions: [], eulas: [], secrets: [], approvals: [], canDeploy: true } };
+      });
+    });
+    await page.locator('[data-blueprints-tab="library"]').click();
+    await page.evaluate(() => selectNode("qa"));
+    await page.locator(`[data-testid="blueprints-card"][data-blueprint-id="${stack.id}"] [data-blueprint-action="deploy"]`).click();
+    await wizard.waitFor({ state: "visible", timeout: 10000 });
+    await page.waitForTimeout(200);
+    const focusState = () => page.evaluate(() => ({
+      order: [...document.querySelectorAll('input[name="blueprint-computer"]')].map((radio) => radio.value),
+      checked: document.querySelector('input[name="blueprint-computer"]:checked')?.value || null,
+      focused: document.activeElement?.value || null,
+      inside: Boolean(document.activeElement?.closest('[data-testid="blueprints-deploy-wizard"]')),
+    }));
+    const focusOnOpen = await focusState();
+    await page.keyboard.press("Space");
+    const afterSpace = await focusState();
+    check("B15", focusOnOpen.order[0] !== "qa" && focusOnOpen.checked === "qa" && focusOnOpen.focused === "qa" && afterSpace.checked === "qa",
+      `computers ${focusOnOpen.order.join(", ")}; chosen ${focusOnOpen.checked}, focused ${focusOnOpen.focused}, after Space ${afterSpace.checked}`);
+    await wizard.locator('input[name="blueprint-computer"][value="application-host"]').check();
+    await nextStep();
+    const insideWhileChecking = (await focusState()).inside;
+    await backStep();
+    const backFocus = await focusState();
+    await wizard.locator('input[name="blueprint-computer"][value="qa"]').check();
+    await nextStep();
+    await planShown();
+    await page.waitForTimeout(1900);
+    const shownComputer = await wizard.locator(".blueprint-wizard__computer-facts dd").first().innerText();
+    const calls = await evaluateMain(app, () => global.__planCalls);
+    check("B15", JSON.stringify(calls) === '["application-host","qa"]' && shownComputer === "QA Computer" && insideWhileChecking && backFocus.focused === "application-host",
+      `after a late reply from ${calls[0]} the review still shows ${shownComputer}; focus kept in the dialog (${insideWhileChecking}), and on ${backFocus.focused} after Back`);
+    await nextStep();
+    await nextStep();
+    await acknowledge.check();
+    const recordsBefore = readStore("blueprint-deployments.json", "deployments").length;
+    await evaluateMain(app, (_electron, target) => {
+      process.mainModule.require(target).configureBlueprintService({ overrides: {
+        getExecutionTarget: (nodeId) => ({ type: "agent", nodeId, config: { nodeId } }),
+        getAgentHealth: async () => ({ mode: "read-write", identity: { platform: "linux", architecture: "x64" } }),
+        getAgentSystem: async () => ({}), listInstances: async () => ({ instances: [] }),
+        getDockerSnapshot: async () => ({ capabilities: { running: true }, containers: [] }),
+        getInstallPlanPreview: async () => ({ dependencies: { checked: true, ok: true, missing: [] } }),
+        installTemplate: async () => { throw new Error("must not install"); },
+      } });
+    }, servicePath);
+    await confirm.click();
+    const changedText = await wizard.locator(".ahx-banner[data-tone='danger']").first().innerText().catch(() => "(no message)");
+    check("B15", /different from the one you reviewed/.test(changedText) && readStore("blueprint-deployments.json", "deployments").length === recordsBefore, `a plan that was not the reviewed one: "${changedText.trim()}"`);
+    await page.keyboard.press("Escape");
+    await evaluateMain(app, (_electron, target) => process.mainModule.require(target).configureBlueprintService(), servicePath);
+    await page.evaluate(() => selectNode("application-host"));
     await page.locator('[data-blueprints-tab="deployments"]').click();
     const selectedBefore = await page.evaluate(() => getSelectedNodeId());
     await page.locator('[data-deployment-id="dep-open"] [data-blueprint-action="open-service"]').click();

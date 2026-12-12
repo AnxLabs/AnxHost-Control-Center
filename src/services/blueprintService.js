@@ -482,6 +482,25 @@ function activeDeployments() {
   return readDeployments().filter((entry) => ACTIVE_STATES.has(entry.state));
 }
 
+// Identifies what a review showed: the services, where they go and what had to
+// be approved. Deploying with the key of an older review is refused, so an
+// approval can never be used for another computer or a changed Blueprint.
+function planReviewKey(plan) {
+  return crypto.createHash("sha256").update(JSON.stringify([
+    plan.blueprintId,
+    plan.computer.nodeId,
+    plan.steps.map((step) => [step.key, step.instanceId, step.templateId, step.ports, step.memory || null, step.dependsOn, step.autoStart === true, step.backup || null, step.done]),
+    [...plan.approvals].sort(),
+    plan.findings.filter((entry) => entry.code === "DEPENDENCY_MISSING").map((entry) => [entry.service, entry.missing]),
+  ])).digest("hex").slice(0, 32);
+}
+
+function assertReviewed(plan, reviewKey) {
+  if (reviewKey !== undefined && reviewKey !== plan.reviewKey) {
+    throw blueprintError("DEPLOYMENT_PLAN_CHANGED", "The plan is different from the one you reviewed, so nothing was deployed. Review it again.");
+  }
+}
+
 async function planDeployment({ blueprintId, nodeId = null, deploymentId = null } = {}) {
   const catalog = catalogMap();
   const blueprint = deploymentId ? deploymentBlueprint(deploymentId, catalog) : findBlueprint(String(blueprintId || ""), catalog);
@@ -496,7 +515,7 @@ async function planDeployment({ blueprintId, nodeId = null, deploymentId = null 
     deployment,
     activeDeployments: activeDeployments(),
   });
-  return plan;
+  return { ...plan, reviewKey: planReviewKey(plan) };
 }
 
 // --- Deployments ---------------------------------------------------------
@@ -615,7 +634,7 @@ function createDeploymentRecord({ blueprint, plan, nodeId }) {
   };
 }
 
-async function deployBlueprint({ blueprintId, nodeId = null, approvals = {}, secrets = {} } = {}) {
+async function deployBlueprint({ blueprintId, nodeId = null, approvals = {}, secrets = {}, reviewKey = undefined } = {}) {
   const catalog = catalogMap();
   const blueprint = findBlueprint(String(blueprintId || ""), catalog);
   const plan = await planDeployment({ blueprintId: blueprint.id, nodeId });
@@ -624,6 +643,7 @@ async function deployBlueprint({ blueprintId, nodeId = null, approvals = {}, sec
     const first = plan.findings.find((entry) => entry.severity === "block");
     throw blueprintError("DEPLOYMENT_BLOCKED", first ? `${first.title}. ${first.detail}` : "This deployment can't run.", { findings: plan.findings.filter((entry) => entry.severity === "block").map((entry) => entry.code) });
   }
+  assertReviewed(plan, reviewKey);
   validateApprovals(plan, approvals, secrets);
   const record = await withStore(() => {
     const deployments = readDeployments();
@@ -646,7 +666,7 @@ async function deployBlueprint({ blueprintId, nodeId = null, approvals = {}, sec
   return publicDeployment(record);
 }
 
-async function retryDeployment({ deploymentId, approvals = {}, secrets = {} } = {}) {
+async function retryDeployment({ deploymentId, approvals = {}, secrets = {}, reviewKey = undefined } = {}) {
   const deployment = findDeployment(String(deploymentId || ""));
   if (ACTIVE_STATES.has(deployment.state) || running.has(deployment.id)) {
     throw blueprintError("DEPLOYMENT_IN_PROGRESS", "This deployment is still running.");
@@ -657,6 +677,7 @@ async function retryDeployment({ deploymentId, approvals = {}, secrets = {} } = 
     const first = plan.findings.find((entry) => entry.severity === "block");
     throw blueprintError("DEPLOYMENT_BLOCKED", first ? `${first.title}. ${first.detail}` : "This deployment can't run.");
   }
+  assertReviewed(plan, reviewKey);
   validateApprovals(plan, approvals, secrets);
   const updated = await updateDeployment(deployment.id, (entry) => {
     // Checked again inside the store's queue: two retries can pass the check

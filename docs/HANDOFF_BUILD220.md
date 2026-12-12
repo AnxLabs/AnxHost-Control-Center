@@ -24,8 +24,11 @@ Read-only evidence collected before any change:
   lines, window events, and failures of *other* computers. Anxlab was healthy.
 - **Docker details (ANXH-BL-3).** `docker ps` has no restart policy field, and
   reports health only for a container with a health check.
-- **Blueprint wizard (ANXH-BL-5).** The dialog focuses its first control. The
-  plan request has no request identity, so a late plan for computer A can be
-  shown, and approved, after the user chose computer B.
+- **Blueprint wizard (ANXH-BL-5).** The dialog focuses its first control, the
+  first computer, whichever one is chosen; Space or an arrow key then changes
+  the choice. (First noted here: a late plan for computer A could be approved
+  for computer B. Checked again: Build 219's review offers only Cancel while it
+  is checking, so no user could reach that. The plan request still had no
+  identity, and the main process never checked what had been reviewed.)
 - **Setup's "saved and stopped" (ANXH-BL-8).** A server that ignores its stop
   command is force-ended, and is still counted as stopped, not as forced.

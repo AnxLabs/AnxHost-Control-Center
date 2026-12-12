@@ -491,7 +491,7 @@
 
   // --- Dialog scaffolding ---------------------------------------------------
 
-  function openDialog({ title, eyebrow = "Blueprints", label, wide = true }) {
+  function openDialog({ title, eyebrow = "Blueprints", label, wide = true, initialFocus = null }) {
     const overlay = el("div", "app-modal-backdrop");
     const dialog = el("section", `app-modal blueprint-dialog${wide ? " blueprint-dialog--wide" : ""}`);
     dialog.setAttribute("role", "dialog");
@@ -522,7 +522,7 @@
     });
     document.addEventListener("keydown", onKeyDown);
     document.body.append(overlay);
-    if (typeof activateModal === "function") deactivate = activateModal(overlay, { initialFocus: () => dialog.querySelector("input, select, button:not(.app-modal__close)") || dialog });
+    if (typeof activateModal === "function") deactivate = activateModal(overlay, { initialFocus: () => initialFocus?.(dialog) || dialog.querySelector("input, select, button:not(.app-modal__close)") || dialog });
     return { overlay, dialog, header, body, footer, close: finish };
   }
 
@@ -862,7 +862,10 @@
   function openDeployWizard({ blueprint = null, deployment = null }) {
     const retry = Boolean(deployment);
     const title = retry ? `Retry "${deployment.blueprintName}"` : `Deploy "${blueprint.name}"`;
-    const dialog = openDialog({ title });
+    // Arrow keys and Space act on the focused radio button, so focus starts on
+    // the chosen computer. On the first one, a key press changed the choice.
+    const chosenComputer = (root) => root.querySelector('input[name="blueprint-computer"]:checked');
+    const dialog = openDialog({ title, initialFocus: chosenComputer });
     dialog.dialog.dataset.testid = "blueprints-deploy-wizard";
     const wizard = {
       step: retry ? "review" : "computer",
@@ -874,6 +877,7 @@
       eula: false,
       dependencies: false,
       acknowledged: false,
+      planRequest: 0,
     };
     const stepper = el("ol", "ahx-wizard-steps blueprint-wizard__steps");
     stepper.setAttribute("aria-label", "Deployment steps");
@@ -894,7 +898,12 @@
       });
     }
 
+    // Every check belongs to the computer it was asked for. A reply that comes
+    // back after the user went Back, chose another computer or asked again is
+    // dropped: it would put one computer's review above another's Deploy.
     async function loadPlan() {
+      const request = ++wizard.planRequest;
+      const nodeId = wizard.nodeId;
       wizard.planning = true;
       wizard.plan = null;
       wizard.planError = null;
@@ -903,15 +912,28 @@
       wizard.dependencies = false;
       render();
       try {
-        const payload = retry ? { deploymentId: deployment.id } : { blueprintId: blueprint.id, nodeId: wizard.nodeId };
+        const payload = retry ? { deploymentId: deployment.id } : { blueprintId: blueprint.id, nodeId };
         const result = unwrap(await api().plan(payload), "The computer couldn't be checked.");
+        if (request !== wizard.planRequest) return;
+        if ((result.plan?.computer?.nodeId || "application-host") !== nodeId) throw new Error("The reply was about another computer. Check again.");
         wizard.plan = result.plan;
       } catch (error) {
+        if (request !== wizard.planRequest) return;
         wizard.planError = error.message;
-      } finally {
-        wizard.planning = false;
-        render();
       }
+      wizard.planning = false;
+      render();
+    }
+
+    function showStep(step) {
+      wizard.step = step;
+      // Choosing again ends the check that was running for the old choice.
+      if (step === "computer") {
+        wizard.planRequest += 1;
+        wizard.planning = false;
+        wizard.plan = null;
+      }
+      render();
     }
 
     function render() {
@@ -923,6 +945,11 @@
       if (wizard.step === "review") renderReview();
       if (wizard.step === "configure") renderConfigure();
       if (wizard.step === "approve") renderApprove();
+      // Drawing a step removes the button that was pressed. Focus stays in the
+      // dialog: on the chosen computer, or on the dialog for the other steps.
+      if (dialog.overlay.dataset.modalActive === "true" && !dialog.overlay.contains(document.activeElement)) {
+        (chosenComputer(body) || dialog.dialog).focus();
+      }
     }
 
     function renderComputer() {
@@ -930,6 +957,7 @@
       const list = el("div", "blueprint-wizard__computers");
       list.setAttribute("role", "radiogroup");
       list.setAttribute("aria-label", "Computer");
+      let chosen = false;
       nodes().forEach((node) => {
         const label = el("label", "blueprint-wizard__computer");
         const radio = el("input");
@@ -937,13 +965,23 @@
         radio.name = "blueprint-computer";
         radio.value = node.id;
         radio.checked = node.id === wizard.nodeId;
+        if (radio.checked) chosen = true;
         radio.addEventListener("change", () => { wizard.nodeId = node.id; });
         const status = typeof getNodeStatusLabel === "function" ? (() => { try { return getNodeStatusLabel(node); } catch { return ""; } })() : "";
         label.append(radio, el("strong", "", nodeName(node)), el("span", "blueprints-muted", node.kind === "application-host" ? "The AnxHost app on this PC, without an Agent" : status || "Connected computer"));
         list.append(label);
       });
+      // The computer selected elsewhere in the app may not be in this list.
+      if (!chosen) wizard.nodeId = null;
       body.append(list);
-      dialog.footer.append(button("Next: review", () => { wizard.step = "review"; loadPlan(); }, { variant: "primary", action: "wizard-next" }), button("Cancel", () => dialog.close()));
+      dialog.footer.append(button("Next: review", () => {
+        if (!wizard.nodeId) {
+          toast("Choose a computer first.", "info");
+          return;
+        }
+        wizard.step = "review";
+        loadPlan();
+      }, { variant: "primary", action: "wizard-next" }), button("Cancel", () => dialog.close()));
     }
 
     function findingList(findings, severity, heading) {
@@ -965,6 +1003,8 @@
     function renderReview() {
       if (wizard.planning) {
         body.append(el("p", "blueprints-muted", "Checking the computer: system, Agent, memory, disk, Docker, ports, existing servers and what each service needs…"));
+        // An unreachable computer takes a while to answer.
+        if (!retry) dialog.footer.append(button("Back", () => showStep("computer")));
         dialog.footer.append(button("Cancel", () => dialog.close()));
         return;
       }
@@ -973,7 +1013,7 @@
         banner.dataset.tone = "danger";
         body.append(banner);
         dialog.footer.append(button("Check again", () => loadPlan(), { variant: "primary" }));
-        if (!retry) dialog.footer.append(button("Back", () => { wizard.step = "computer"; render(); }));
+        if (!retry) dialog.footer.append(button("Back", () => showStep("computer")));
         dialog.footer.append(button("Cancel", () => dialog.close()));
         return;
       }
@@ -1016,7 +1056,7 @@
 
       const next = button("Next: configure", () => { wizard.step = "configure"; render(); }, { variant: "primary", action: "wizard-next", disabled: !plan.canDeploy, title: plan.canDeploy ? "" : "Fix what's listed under \"Must be fixed first\", then check again." });
       dialog.footer.append(next, button("Check again", () => loadPlan()));
-      if (!retry) dialog.footer.append(button("Back", () => { wizard.step = "computer"; render(); }));
+      if (!retry) dialog.footer.append(button("Back", () => showStep("computer")));
       dialog.footer.append(button("Cancel", () => dialog.close()));
     }
 
@@ -1114,8 +1154,8 @@
         try {
           const approvals = { acknowledged: true, eula: wizard.eula, dependencies: wizard.dependencies };
           const result = retry
-            ? unwrap(await api().retryDeployment({ deploymentId: deployment.id, approvals, secrets: wizard.secrets }), "The deployment couldn't start.")
-            : unwrap(await api().deploy({ blueprintId: blueprint.id, nodeId: wizard.nodeId, approvals, secrets: wizard.secrets }), "The deployment couldn't start.");
+            ? unwrap(await api().retryDeployment({ deploymentId: deployment.id, approvals, secrets: wizard.secrets, reviewKey: plan.reviewKey }), "The deployment couldn't start.")
+            : unwrap(await api().deploy({ blueprintId: blueprint.id, nodeId: plan.computer.nodeId, approvals, secrets: wizard.secrets, reviewKey: plan.reviewKey }), "The deployment couldn't start.");
           wizard.secrets = {};
           dialog.close();
           toast(retry ? "Retry started." : "Deployment started.", "success");

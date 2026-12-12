@@ -60,6 +60,11 @@ function approvalsFrom(payload) {
   return { acknowledged: approvals.acknowledged === true, eula: approvals.eula === true, dependencies: approvals.dependencies === true };
 }
 
+// Required from the app: without it an approval isn't tied to a review.
+function reviewKeyFrom(payload) {
+  return text(payload.reviewKey, 64);
+}
+
 function secretsFrom(payload) {
   const input = payload.secrets && typeof payload.secrets === "object" && !Array.isArray(payload.secrets) ? payload.secrets : {};
   const secrets = {};
@@ -113,8 +118,8 @@ function registerBlueprintsIpc() {
     }
     return { blueprint: await blueprints.importBlueprintText(fs.readFileSync(filePath, "utf8")) };
   });
-  write("blueprints:deploy", "blueprints.deploy", async (payload) => ({ deployment: await blueprints.deployBlueprint({ blueprintId: text(payload.blueprintId, 80), nodeId: optionalNodeId(payload.nodeId), approvals: approvalsFrom(payload), secrets: secretsFrom(payload) }) }));
-  write("blueprints:retryDeployment", "blueprints.deployment.retry", async (payload) => ({ deployment: await blueprints.retryDeployment({ deploymentId: text(payload.deploymentId, 40), approvals: approvalsFrom(payload), secrets: secretsFrom(payload) }) }));
+  write("blueprints:deploy", "blueprints.deploy", async (payload) => ({ deployment: await blueprints.deployBlueprint({ blueprintId: text(payload.blueprintId, 80), nodeId: optionalNodeId(payload.nodeId), approvals: approvalsFrom(payload), secrets: secretsFrom(payload), reviewKey: reviewKeyFrom(payload) }) }));
+  write("blueprints:retryDeployment", "blueprints.deployment.retry", async (payload) => ({ deployment: await blueprints.retryDeployment({ deploymentId: text(payload.deploymentId, 40), approvals: approvalsFrom(payload), secrets: secretsFrom(payload), reviewKey: reviewKeyFrom(payload) }) }));
   write("blueprints:cancelDeployment", "blueprints.deployment.cancel", async (payload) => ({ deployment: await blueprints.cancelDeployment(text(payload.deploymentId, 40)) }));
   write("blueprints:removeDeployment", "blueprints.deployment.remove", (payload) => blueprints.removeDeployment({ deploymentId: text(payload.deploymentId, 40), removeCreated: payload.removeCreated === true }));
   write("blueprints:takeCredentials", "blueprints.deployment.credentials", (payload) => blueprints.takeDeploymentCredentials(text(payload.deploymentId, 40)));
