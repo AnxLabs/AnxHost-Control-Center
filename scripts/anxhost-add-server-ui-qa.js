@@ -102,6 +102,28 @@ async function run() {
     // list (Cancel for running updates is there); only the Marketplace window hid it.
     const downloadsVisible = await page.evaluate(() => { const list = document.querySelector("[data-download-list]"); list?.scrollIntoView({ block: "center" }); return Boolean(list && list.checkVisibility()); });
     check("AS2", downloadsVisible, `the Downloads list stays visible while browsing (${downloadsVisible})`);
+    // ANXH-BL-6: old failed installs stayed on the list, across restarts too.
+    const seeded = await evaluateMain(app, async (_electron, servicesDir) => {
+      const operations = process.mainModule.require(`${servicesDir}/src/shared/longOperationService.js`);
+      const add = (id, status, nodeId = "qa") => operations.upsertOperation(id, { kind: "marketplace-download", nodeId, status, metadata: { id, title: `Installing ${id}`, status, nodeId, updatedAt: new Date().toISOString() } });
+      add("qa-old-failed", "failed");
+      add("qa-old-done", "complete");
+      add("qa-still-running", "running");
+      add("other-computer-failed", "failed", "another");
+      return true;
+    }, path.resolve(__dirname, "..").replace(/\\/g, "/"));
+    await page.evaluate(() => refreshMarketplaceDownloads());
+    const listed = () => page.evaluate(() => [...document.querySelectorAll("[data-download-list] [data-download-id]")].map((item) => item.dataset.downloadId).sort());
+    const before = await listed();
+    await page.locator("[data-download-clear]").click();
+    await waitFor(page, () => !document.querySelector('[data-download-id="qa-old-failed"]'), null, "cleared list", 60).catch(() => {});
+    await page.evaluate(() => refreshMarketplaceDownloads());
+    const after = await listed();
+    const kept = await evaluateMain(app, (_electron, servicesDir) => process.mainModule.require(`${servicesDir}/src/shared/longOperationService.js`).listOperations({ kind: "marketplace-download" }).map((entry) => entry.id).sort(), path.resolve(__dirname, "..").replace(/\\/g, "/"));
+    const clearHidden = await page.evaluate(() => document.querySelector("[data-download-clear]").hidden);
+    check("AS2", seeded && before.length === 3 && JSON.stringify(after) === '["qa-still-running"]' && JSON.stringify(kept) === '["other-computer-failed","qa-still-running"]' && clearHidden, `Clear finished: ${before.join(", ")} -> ${after.join(", ")}; kept in the store: ${kept.join(", ")}; button hidden afterwards: ${clearHidden}`);
+    await evaluateMain(app, (_electron, servicesDir) => { const operations = process.mainModule.require(`${servicesDir}/src/shared/longOperationService.js`); operations.deleteOperation("qa-still-running"); operations.deleteOperation("other-computer-failed"); }, path.resolve(__dirname, "..").replace(/\\/g, "/"));
+    await page.evaluate(() => refreshMarketplaceDownloads());
     const cards = await page.evaluate(() => [...document.querySelectorAll(".marketplace-card")].map((card) => card.dataset.marketplaceTemplateId || card.dataset.templateId || ""));
     const cardIds = cards.filter(Boolean);
     check("AS2", CURATED.every((id) => cardIds.includes(id)), `every curated template has a card (${CURATED.filter((id) => cardIds.includes(id)).length}/${CURATED.length})`);

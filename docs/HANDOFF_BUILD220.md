@@ -32,3 +32,20 @@ Read-only evidence collected before any change:
   identity, and the main process never checked what had been reviewed.)
 - **Setup's "saved and stopped" (ANXH-BL-8).** A server that ignores its stop
   command is force-ended, and is still counted as stopped, not as forced.
+
+## 220-A Backlog stabilization (2026-12-11)
+
+| Item | Cause | Fix | Check (fails on Build 219 unless noted) |
+| --- | --- | --- | --- |
+| ANXH-BL-1 | The Pages deploy guard asked the GitHub API without a token. | It sends the workflow's own token on that step only, and still fails closed. | `website-deploy-guard:smoke` W1-W5 |
+| ANXH-BL-2 | App-wide log entries were counted as each computer's problem, and one slow sample changed the state. | Only evidence about that computer counts. Measurements need 3 samples over 10 s; a problem is announced once. | `node-health-stability:smoke` A1-A9, B1-B6 |
+| ANXH-BL-3 | Docker's inspect values were not read, and the Agent client dropped them. | The details show the real values, or say "not set", "unsupported" or "not reported". | `docker-snapshot-counts:smoke` C7-C10 |
+| ANXH-BL-5 | The dialog focused the first computer, and nothing tied an approval to a review. | Focus starts on the chosen computer, late replies are dropped, and a deployment that isn't the reviewed one is refused. | `blueprints-ui-qa` B15 |
+| ANXH-BL-4 | The elevated Helper script was started with a normal window. | It starts hidden. Windows' own approval prompt still appears. | `anxhost-setup-contract:smoke` S12. **Not seen with a real approval prompt yet.** |
+| ANXH-BL-6 | Finished downloads were stored across restarts with no way to remove them, and the page never dropped one. An install AnxHost was closed during read "running" for ever. | **Clear finished**; an interrupted install reads as failed. | `anxhost-add-server-ui-qa` AS2 |
+| ANXH-BL-7 | Every step had one label, some in the past tense. | Each step is worded for to do, running and done. | `anxhost-setup-layout-ui-qa` "step wording" |
+| ANXH-BL-8 (part) | A server that ignored its stop command and was ended by force counted as stopped, so Setup said it had been asked to save and nothing more. | Force-closed servers are reported apart, in Setup's list, on its last screen and in the server's Console. | `agent-graceful-stop:smoke` G7, `instance-shutdown:smoke` |
+
+BL-8 itself stays open: it asks for a real update with a running server (220-G).
+The stop is done by the Agent that is already installed, so an update **from**
+219 still gets 219's count, which calls a force-closed server "stopped".

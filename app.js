@@ -314,6 +314,7 @@ const marketplaceProgress = document.querySelector("[data-marketplace-progress]"
 const marketplaceInstallSummary = document.querySelector("[data-marketplace-install-summary]");
 const marketplaceRecoveryActions = document.querySelector("[data-marketplace-recovery-actions]");
 const downloadRefreshButton = document.querySelector("[data-download-refresh]");
+const downloadClearButton = document.querySelector("[data-download-clear]");
 const downloadList = document.querySelector("[data-download-list]");
 const filesPage = document.querySelector('[data-page="files"]');
 const fileManagerShell = filesPage?.querySelector(".file-manager-shell");
@@ -22809,7 +22810,7 @@ function getDownloadProviderLabel(download = {}) {
   return provider || "Marketplace";
 }
 
-function renderMarketplaceDownloads(downloads = []) {
+function renderMarketplaceDownloads(downloads = [], { removableIds = [] } = {}) {
   if (!downloadList) {
     return;
   }
@@ -22829,7 +22830,7 @@ function renderMarketplaceDownloads(downloads = []) {
       updatedAt: download.updatedAt,
     });
   });
-  latestMarketplaceDownloads = downloadOperationStore.reconcileResources(incomingDownloads).map((download) => {
+  latestMarketplaceDownloads = downloadOperationStore.reconcileResources(incomingDownloads, { removableIds }).map((download) => {
     const operation = downloadOperationStore.getOperation(download.id);
     return operation ? {
       ...download,
@@ -22845,7 +22846,9 @@ function renderMarketplaceDownloads(downloads = []) {
   const visibleDownloads = latestMarketplaceDownloads
     .filter((download) => !download.parentTaskId);
   const existingItems = new Map([...downloadList.querySelectorAll("[data-download-id]")].map((item) => [item.dataset.downloadId, item]));
+  if (downloadClearButton) downloadClearButton.hidden = !visibleDownloads.some((download) => isFinishedDownload(download));
   if (!visibleDownloads.length) {
+    existingItems.forEach((item) => item.remove());
     if (downloadList.children.length) return;
     const empty = document.createElement("div");
     empty.className = "docker-empty-state";
@@ -23056,6 +23059,26 @@ async function refreshMarketplaceDownloads() {
     renderMarketplaceDownloads(Array.isArray(payload?.downloads) ? payload.downloads : []);
   } catch (error) {
     console.warn("[Marketplace] Download refresh failed; keeping the last known operation state.", error);
+  }
+}
+
+function isFinishedDownload(download) {
+  return ["completed", "failed", "canceled"].includes(normalizeOperationStatus(download?.status));
+}
+
+async function clearFinishedMarketplaceDownloads() {
+  const requestContext = createNodeActionContext("marketplace-downloads-clear");
+  const removableIds = latestMarketplaceDownloads.filter(isFinishedDownload).map((download) => download.id);
+  try {
+    const result = await getDesktopApiState().api.marketplace.clearFinishedDownloads(getNodeScopedPayload(requestContext));
+    if (!isNodeActionStillCurrent(requestContext)) return;
+    marketplaceLocalDownloadEntries = marketplaceLocalDownloadEntries.filter((entry) => !isFinishedDownload(entry));
+    scheduledSteamUpdateEntries = scheduledSteamUpdateEntries.filter((entry) => !isFinishedDownload(entry));
+    // A list requested before this one still holds what was cleared.
+    marketplaceDownloadsRequestSerial += 1;
+    renderMarketplaceDownloads(Array.isArray(result?.downloads) ? result.downloads : [], { removableIds });
+  } catch (error) {
+    showToast(normalizeIpcErrorMessage(error, "The list couldn't be cleared."));
   }
 }
 
@@ -50472,6 +50495,7 @@ const handleMarketplaceGridScroll = rafThrottle(() => {
 });
 marketplaceGrid?.addEventListener("scroll", handleMarketplaceGridScroll);
 downloadRefreshButton?.addEventListener("click", refreshMarketplaceDownloads);
+downloadClearButton?.addEventListener("click", clearFinishedMarketplaceDownloads);
 marketplaceWizard?.addEventListener("submit", installMarketplaceTemplate);
 createServerBackButton?.addEventListener("click", () => moveCreateServerWizard(-1));
 createServerNextButton?.addEventListener("click", () => moveCreateServerWizard(1));

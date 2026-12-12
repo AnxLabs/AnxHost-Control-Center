@@ -1,6 +1,7 @@
 const { BrowserWindow, dialog, ipcMain } = require("electron");
 const {
   cancelDownload,
+  clearFinishedDownloads,
   getDownloads,
   getImportSupport,
   getMinecraftVersionCatalog,
@@ -438,6 +439,11 @@ function registerMarketplaceIpc() {
     return resumeManualInstall(payload.sessionId, { nodeId: payload.nodeId });
   }));
   ipcMain.handle("marketplace:getDownloads", async (_, payload = {}) => invokeMarketplaceOperation(() => { requireNodeContext(payload, "Marketplace download listing"); requirePermission("marketplace:read", payload.nodeId); return getDownloads(payload.nodeId); }));
+  ipcMain.handle("marketplace:clearFinishedDownloads", async (_, payload = {}) => invokeMarketplaceOperation(() => {
+    requireNodeContext(payload, "Marketplace download list");
+    requirePermission("marketplace:install", payload.nodeId);
+    return clearFinishedDownloads(payload.nodeId);
+  }));
   ipcMain.handle("marketplace:cancelDownload", async (_, payload = {}) => invokeMarketplaceOperation(() => {
     requireNodeContext(payload, "Marketplace download cancellation");
     requirePermission("marketplace:install", payload.downloadId || "download-cancel");

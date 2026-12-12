@@ -109,7 +109,16 @@ const downloads = {
     return Boolean(longOperations.getOperation(id));
   },
   values() {
-    return longOperations.listOperations({ kind: MARKETPLACE_OPERATION_KIND }).map((operation) => operation.metadata);
+    // An install AnxHost was closed during has no process any more. Its own
+    // record still says "running", which the list showed forever.
+    return longOperations.listOperations({ kind: MARKETPLACE_OPERATION_KIND }).map((operation) => (operation.status === "interrupted"
+      ? { ...operation.metadata, status: "failed", stage: "Interrupted", error: "AnxHost was closed while this was running, so it didn't finish.", errorCode: "INTERRUPTED_BY_RESTART", canCancel: false, canRetry: false }
+      : operation.metadata));
+  },
+  finishedIds() {
+    return new Set(longOperations.listOperations({ kind: MARKETPLACE_OPERATION_KIND })
+      .filter((operation) => !longOperations.ACTIVE_STATUSES.has(operation.status))
+      .map((operation) => operation.id));
   },
 };
 const minecraftVersionCatalogCache = new Map();
@@ -1458,6 +1467,15 @@ function getDownloadsForNode(nodeId = null) {
   return {
     downloads: allDownloads.filter((download) => !download.nodeId || download.nodeId === requestedNodeId),
   };
+}
+
+// Takes finished, failed and cancelled entries off one computer's list. Only
+// the list changes: servers, files and running installs stay as they are.
+function clearFinishedDownloads(nodeId) {
+  const finished = downloads.finishedIds();
+  const removed = getDownloadsForNode(nodeId).downloads.filter((record) => finished.has(record.id));
+  for (const record of removed) downloads.delete(record.id);
+  return { removed: removed.length, ...sanitizeDownloads(getDownloadsForNode(nodeId)) };
 }
 
 function getInstallSessionRecords(record) {
@@ -5587,6 +5605,7 @@ module.exports = {
     waitForStartedInstanceReadiness,
   },
   cancelDownload,
+  clearFinishedDownloads,
   // Catalog lookup for the Docker service image update (dockerIpc).
   findTemplate,
   createDependencyInstallRecord,

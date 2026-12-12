@@ -120,6 +120,8 @@ function Start-ElevatedScript {
   $startInfo = [Diagnostics.ProcessStartInfo]::new("powershell.exe", $ArgumentLine)
   $startInfo.UseShellExecute = $true
   $startInfo.Verb = "runas"
+  # Windows still shows its own approval prompt; only the empty console is hidden.
+  $startInfo.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
   return [Diagnostics.Process]::Start($startInfo)
 }
 

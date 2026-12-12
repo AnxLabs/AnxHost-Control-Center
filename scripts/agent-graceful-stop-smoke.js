@@ -9,6 +9,8 @@
 //      reason for this mechanism; Windows only, where every stop did that)
 //   G2 a stop request makes a real Agent stop its server through the server's
 //      own save-and-stop command, then exit with code 0 and say how many
+//   G7 a server that ignores its stop command is closed, and counted as one that
+//      may not have saved; the one beside it that saved is not
 //   G3 a request for another process, or one left from before, stops nothing
 //   G4 an Agent that can't be asked is reported, never waited on for long, and
 //      another installation's Agent is never asked
@@ -71,12 +73,16 @@ async function startAgent() {
 }
 
 // A stand-in Minecraft server: it writes saved.txt only when it is told to stop.
-async function startServer(api, id) {
-  const fixture = allowlistedCommand({
+// A stubborn one ignores that, and SIGTERM.
+async function startServer(api, id, { stubborn = false } = {}) {
+  const fixture = allowlistedCommand(stubborn ? {
+    nodeScript: "console.log('Done (0.1s)! For help, type help');process.on('SIGTERM',()=>{});process.stdin.on('data',()=>{});setInterval(()=>{},1000)",
+    shellScript: "trap '' TERM; echo 'Done (0.1s)! For help, type help'; while true; do sleep 1; done",
+  } : {
     nodeScript: "console.log('Done (0.1s)! For help, type help');process.stdin.on('data',(c)=>{if(/stop/.test(String(c)))setTimeout(()=>{require('fs').writeFileSync('saved.txt','saved');process.exit(0)},400)});setInterval(()=>{},1000)",
     shellScript: "echo 'Done (0.1s)! For help, type help'; while read line; do if [ \"$line\" = stop ]; then sleep 1; echo saved > saved.txt; exit 0; fi; done",
   });
-  const created = await api("POST", "/api/v1/instances", { id, displayName: "Minecraft Paper", type: "custom-command", tags: ["minecraft"], gameFamily: "minecraft", executable: fixture.executable, args: fixture.args, workingDirectory: "data", restartPolicy: "never", startupTimeoutMs: 20000, shutdownTimeoutMs: 15000 });
+  const created = await api("POST", "/api/v1/instances", { id, displayName: "Minecraft Paper", type: "custom-command", tags: ["minecraft"], gameFamily: "minecraft", executable: fixture.executable, args: fixture.args, workingDirectory: "data", restartPolicy: "never", startupTimeoutMs: 20000, shutdownTimeoutMs: stubborn ? 2000 : 15000 });
   assert.strictEqual(created.status, 201, JSON.stringify(created.body));
   assert.strictEqual((await api("POST", `/api/v1/instances/${id}/start`, {})).status, 200);
   const deadline = Date.now() + 60000;
@@ -135,6 +141,19 @@ async function main() {
   assert.strictEqual(fs.readFileSync(saved, "utf8").trim(), "saved", "the server was told to stop and saved");
   assert.strictEqual((await agent.child.exited).code, 0, "exit code 0, so the startup task is not restarted");
   console.log("PASS G2 a stop request saves and stops the server, then the Agent exits");
+
+  // G7
+  {
+    const mixed = await startAgent();
+    const kept = await startServer(mixed.api, "saves");
+    const lost = await startServer(mixed.api, "ignores", { stubborn: true });
+    const outcome = await requestAgentStop({ configDir, executable: process.execPath });
+    assert.deepStrictEqual([outcome.stopped, outcome.servers, outcome.failed], [true, 2, 1], JSON.stringify(outcome));
+    assert(fs.existsSync(kept) && !fs.existsSync(lost), "one saved, one did not");
+    const log = fs.readdirSync(path.join(instanceRoot, "ignores"), { recursive: true }).map((name) => path.join(instanceRoot, "ignores", name)).filter((file) => fs.statSync(file).isFile() && /\.(log|jsonl|ndjson)$/.test(file)).map((file) => fs.readFileSync(file, "utf8")).join("");
+    assert(/did not stop within 2 s of .{0,4}stop.{0,4}, so it was closed/.test(log), "the server's Console says it was closed");
+    console.log("PASS G7 a server closed by force is not counted as saved");
+  }
 
   // G5: Windows is faked around the real Agent; nothing on this PC is looked at.
   {

@@ -1668,7 +1668,10 @@
                 <div class="download-manager">
                   <div class="panel-heading">
                     <h3>Download Manager</h3>
-                    <button class="inline-action" type="button" data-download-refresh>Refresh</button>
+                    <div class="panel-heading__actions">
+                      <button class="inline-action" type="button" data-download-clear title="Takes finished, failed and cancelled entries off this list. Servers and files aren't changed." hidden>Clear finished</button>
+                      <button class="inline-action" type="button" data-download-refresh>Refresh</button>
+                    </div>
                   </div>
                   <div class="download-list" data-download-list>
                     <div class="docker-empty-state"><strong>No downloads queued</strong><span>Marketplace install progress, manual download prompts, and installer logs will appear here after you start an install.</span></div>

@@ -3648,6 +3648,10 @@ async function shutdownInstanceService(options = {}) {
     }
   }
 
+  // A server that ignored its stop command and was ended did stop, but nothing
+  // says it saved. It is reported apart from the ones that exited by themselves.
+  const forced = results.flatMap((result, index) => (result.status === "rejected" || result.value?.stopMethod === "forced" ? [instanceIds[index]] : []));
+
   runningProcesses.clear();
   metricsSamples.clear();
   // A readiness/version-refresh event may arrive from a child stdout stream while
@@ -3663,8 +3667,9 @@ async function shutdownInstanceService(options = {}) {
   // durable and are re-observed (reconciled) on the next boot.
   jobLifecycle.disposeJobLifecycle();
   return {
-    stopped: results.filter((result) => result.status === "fulfilled").length,
-    forced: results.filter((result) => result.status === "rejected").length,
+    stopped: results.length - forced.length,
+    forced: forced.length,
+    forcedInstanceIds: forced,
     failures: results.flatMap((result, index) => result.status === "rejected"
       ? [{ instanceId: instanceIds[index], code: result.reason?.code || "INSTANCE_SHUTDOWN_FAILED" }]
       : []),
@@ -7525,6 +7530,9 @@ async function stopInstanceImpl(instanceId, options = {}) {
     : config.shutdownTimeoutMs;
   const target = buildStopTarget(entry, pid);
   let exited = false;
+  // How it ended: "console" and "signal" mean the server exited by itself after
+  // being asked, "forced" that it was ended and may not have saved.
+  let stopMethod = "console";
 
   // 1. The server's own console stop: it saves and exits. Only a child this
   // service spawned has a console to write to.
@@ -7543,12 +7551,17 @@ async function stopInstanceImpl(instanceId, options = {}) {
   // console stop, or that ignored it. On Windows SIGTERM is TerminateProcess,
   // so it is left to the forced step.
   if (!exited && process.platform !== "win32") {
+    stopMethod = "signal";
     signalInstanceProcesses(target, "SIGTERM");
     exited = await waitForStopTargets(entry, target, consoleStopCommand ? Math.min(shutdownTimeoutMs, STOP_SIGNAL_GRACE_MS) : shutdownTimeoutMs);
   }
 
   // 3. Forced: the whole tree this service spawned.
   if (!exited && stopTargetsAlive(entry, target)) {
+    stopMethod = "forced";
+    await appendLog(config.id, "stderr", consoleStopCommand
+      ? `${config.displayName} did not stop within ${Math.round(shutdownTimeoutMs / 1000)} s of "${consoleStopCommand}", so it was closed. Changes since its last save may be lost.`
+      : `${config.displayName} was closed. It has no stop command AnxHost can send, so changes since its last save may be lost.`).catch(() => {});
     await forceKillInstanceProcesses(target);
     exited = await waitForStopTargets(entry, target, Math.min(shutdownTimeoutMs, 5000));
   }
@@ -7597,7 +7610,7 @@ async function stopInstanceImpl(instanceId, options = {}) {
   metricsSamples.delete(config.id);
   resetRestartBackoff(config.id);
 
-  return publicConfig(config);
+  return { ...publicConfig(config), stopMethod };
 }
 
 async function restartInstance(instanceId) {

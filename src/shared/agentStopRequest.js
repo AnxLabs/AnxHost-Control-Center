@@ -51,6 +51,7 @@ function watchForStopRequest({ configDir, onStop, pid = process.pid, executable 
   return {
     dispose: () => clearInterval(timer),
     // Left behind so the requester can say what happened to the servers.
+    // "failed" counts every server that did not exit by itself when asked.
     finish: (outcome = {}) => {
       clearInterval(timer);
       try {

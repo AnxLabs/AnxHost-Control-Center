@@ -858,6 +858,7 @@ async function shutdown(signal, exitCode = 0) {
   ]);
   clearTimeout(forceTimer);
   stopRequestWatch?.finish(instances);
+  if (instances.forced) logger.warn("shutdown", "Servers were closed without stopping by themselves", { instanceIds: instances.forcedInstanceIds || [] });
   logger.info("shutdown", "AnxOS Agent shutdown completed", { signal, instances, restores });
   process.exit(exitCode);
 }

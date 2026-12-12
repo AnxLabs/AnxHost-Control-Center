@@ -26,7 +26,9 @@ async function main() {
   assert(started.pid && alive(started.pid), "The test instance should be running before shutdown.");
   assert(service._test.getResourceCounts().versionRefreshTimers > 0, "Instance startup should own its delayed version refresh timer.");
   const result = await service.shutdownInstanceService({ timeoutMs: 2000 });
-  assert.strictEqual(result.stopped, 1, "Shared shutdown should stop its owned instance.");
+  // This server has no stop command. Elsewhere SIGTERM asks it to exit; Windows
+  // has nothing to ask with, so it is ended and reported that way.
+  assert.deepStrictEqual([result.stopped, result.forced], process.platform === "win32" ? [0, 1] : [1, 0], "Shared shutdown should stop its owned instance and say how.");
   assert.strictEqual(alive(started.pid), false, "Owned instance processes must not survive service shutdown.");
   const persisted = JSON.parse(fs.readFileSync(path.join(root, "shutdown-smoke", "config.json"), "utf8"));
   assert.strictEqual(persisted.state, service.INSTANCE_STATES.STOPPED, "Shutdown should persist an intentional stopped state.");

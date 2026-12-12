@@ -51,6 +51,7 @@ async function main() {
     "marketplace:installTemplate",
     "marketplace:installPack",
     "marketplace:getDownloads",
+    "marketplace:clearFinishedDownloads",
     "marketplace:openManualDownloadPage",
     "marketplace:importManualDownloadFile",
     "marketplace:resumeManualInstall",

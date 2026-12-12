@@ -363,6 +363,7 @@ const desktopApi = {
       return () => ipcRenderer.removeListener("marketplace:install-progress", handler);
     },
     getDownloads: (payload = {}) => invokeMarketplace("marketplace:getDownloads", payload),
+    clearFinishedDownloads: (payload = {}) => invokeMarketplace("marketplace:clearFinishedDownloads", payload),
     cancelDownload: (downloadId, payload = {}) => invokeMarketplace("marketplace:cancelDownload", { ...payload, downloadId }),
     retryDownload: (downloadId, payload = {}) => invokeMarketplace("marketplace:retryDownload", { ...payload, downloadId }),
   },

@@ -228,6 +228,8 @@ check("S12 Setup starts no visible console window", () => {
   }
   const shell = read("windows", "setup", "src", "shell.rs");
   assert(/Command::new\("cmd\.exe"\)[\s\S]{0,120}\.creation_flags\(CREATE_NO_WINDOW\)/.test(shell), "the cleanup runs cmd with CREATE_NO_WINDOW");
+  // ANXH-BL-4: the administrator copy of the Helper script showed an empty console.
+  assert(/function Start-ElevatedScript[\s\S]*?\.WindowStyle = \[Diagnostics\.ProcessWindowStyle\]::Hidden[\s\S]*?Process\]::Start/.test(read("windows", "install-agent-task.ps1")), "the elevated Helper script starts hidden");
 });
 
 check("S13 the engine never shows NSIS's verifying window", () => {
