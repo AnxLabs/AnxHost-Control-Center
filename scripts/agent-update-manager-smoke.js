@@ -270,7 +270,66 @@ const keyProfile = { id: "k", authType: "privateKey" };
     console.log("  ok M13 only servers the Agent restart would stop block an update");
   }
 
-  console.log("Agent update manager smoke passed (13 cases).");
+  // M14 (220-F): readiness comes from a read of that computer's servers, only for
+  // computers that could be updated, and a list that can't be read is not "none".
+  {
+    const asked = [];
+    const replies = {
+      a: { instances: [{ id: "pal", displayName: "Palworld", type: "custom-command", state: "Running" }, { id: "rp", displayName: "AnxRP", type: "systemd-service", state: "Running" }, { id: "old", type: "custom-command", state: "Stopped" }] },
+    };
+    const read = await manager.getAgentUpdateOverview({
+      listNodes: async () => fleet,
+      desktopBuild: DESKTOP,
+      getProfileForNode: (id) => (id === "d" ? null : keyProfile),
+      readServers: async (entry) => { asked.push(entry.nodeId); if (!replies[entry.nodeId]) throw new Error("timed out"); return replies[entry.nodeId]; },
+    });
+    const by = Object.fromEntries(read.nodes.map((entry) => [entry.nodeId, entry]));
+    assert.deepStrictEqual(asked.sort(), ["a", "c"], "only computers that could be updated are asked");
+    assert.deepStrictEqual(by.a.servers, { known: true, mustStop: [{ id: "pal", name: "Palworld" }], keepRunning: [{ id: "rp", name: "AnxRP" }] });
+    assert.strictEqual(by.c.servers.known, false);
+    assert.strictEqual(manager.updateBlockedByServers(by.a, by.a.servers).code, "REMOTE_AGENT_UPDATE_SERVERS_RUNNING");
+    assert.strictEqual(manager.updateBlockedByServers(by.c, by.c.servers).code, "REMOTE_AGENT_UPDATE_WORKLOADS_UNKNOWN");
+    assert.strictEqual((await manager.readServersForUpdate(by.a, async () => ({ ok: false }))).known, false, "a reply without a list is not an empty list");
+    assert.strictEqual(manager.updateBlockedByServers(by.a, await manager.readServersForUpdate(by.a, async () => [])), null);
+    console.log("  ok M14 readiness is read per computer; an unreadable list blocks");
+  }
+
+  // M15 (220-F): one Agent update at a time across Update, Update all and automatic.
+  {
+    let finish = null;
+    const first = manager.withUpdateTurn({ nodeId: "a", name: "Anxlab" }, () => new Promise((resolve) => { finish = resolve; }));
+    let started = false;
+    const busy = await manager.updateAllAgents({ overview: { nodes: [{ nodeId: "c", name: "VPS", canUpdate: true, targetBuild: DESKTOP }] }, updateAgent: (nodeId, entry) => manager.withUpdateTurn(entry, async () => { started = true; }) });
+    assert.strictEqual(started, false, "the second update never starts");
+    assert.strictEqual(busy.results[0].code, "AGENT_UPDATE_BUSY");
+    assert(/Anxlab's Agent is being updated.*VPS was not started/.test(busy.results[0].message), busy.results[0].message);
+    finish("done");
+    assert.strictEqual(await first, "done");
+    await assert.rejects(manager.withUpdateTurn({ nodeId: "a" }, async () => { throw new Error("boom"); }), /boom/);
+    assert.strictEqual(await manager.withUpdateTurn({ nodeId: "c" }, async () => "next"), "next", "a failed update gives the turn back");
+    console.log("  ok M15 Agents update one at a time, whoever asks");
+  }
+
+  // M16 (220-F): each attempt has its own entry, and one cut off by the app
+  // closing is shown as interrupted.
+  {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "anxos-agent-update-attempts-"));
+    const entry = { nodeId: "a", name: "a", installedBuild: "2.0-build212", targetBuild: DESKTOP };
+    const record = manager.createUpdateHistoryRecorder(() => dir, "automatic");
+    record(entry, { status: "running" });
+    record(entry, { status: "failed", error: new Error("first night") });
+    record(entry, { status: "running" });
+    let shown = manager.presentUpdateHistory(manager.readUpdateHistory(dir));
+    assert.deepStrictEqual(shown.map((item) => item.status), ["running", "failed"], "the second night does not overwrite the first");
+    manager.recordUpdateHistory(dir, manager.historyEntryFor({ id: "before-restart", at: "t", trigger: "manual", overviewEntry: entry, outcome: { status: "running" } }));
+    shown = manager.presentUpdateHistory(manager.readUpdateHistory(dir));
+    assert.deepStrictEqual(shown.map((item) => item.status), ["interrupted", "running", "failed"]);
+    assert(/closed before this update finished/.test(shown[0].message));
+    fs.rmSync(dir, { recursive: true, force: true });
+    console.log("  ok M16 one entry per attempt; a cut-off update is shown as interrupted");
+  }
+
+  console.log("Agent update manager smoke passed (16 cases).");
 })().catch((error) => {
   console.error(error);
   process.exitCode = 1;

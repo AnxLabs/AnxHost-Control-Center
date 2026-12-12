@@ -19,7 +19,7 @@ const {
 } = require("../services/nodeService");
 const { restorePersistedActiveNode, setActiveNode } = require("../services/activeNodeSelectionService");
 const { getDefaultSshService, updateRemoteAgent } = require("../services/remoteAgentUpdateService");
-const { getAgentUpdateOverview, serversStoppedByAgentRestart, historyEntryFor, readAutoUpdatePolicy, readUpdateHistory, recordUpdateHistory, startAgentAutoUpdateScheduler, updateAllAgents, writeAutoUpdatePolicy } = require("../services/agentUpdateManager");
+const { createUpdateHistoryRecorder, failedUpdateStatus, getAgentUpdateOverview, presentUpdateHistory, readAutoUpdatePolicy, readServersForUpdate, readUpdateHistory, startAgentAutoUpdateScheduler, updateAllAgents, updateBlockedByServers, withUpdateTurn, writeAutoUpdatePolicy } = require("../services/agentUpdateManager");
 const { listInstances: listInstancesForNode } = require("../services/serviceRouter");
 const { readDesktopBundledAgentArtifactVersion } = require("../shared/agentBuildIdentity");
 const path = require("path");
@@ -181,28 +181,18 @@ function registerNodesIpc() {
   // runtime. Owner-only because it restarts that computer's Agent. Every
   // attempt is recorded in the Agent update history.
   const agentUpdateConfigDir = () => path.dirname(getNodesPath());
-  const agentUpdateOverview = () => getAgentUpdateOverview({
+  const agentUpdateOverview = (options = {}) => getAgentUpdateOverview({
+    ...options,
     // No Local Agent discovery here (it probes this PC's Agent each time).
     listNodes: async () => (await listNodes({ discoverLocalAgent: false }))?.nodes || [],
     desktopBuild: readDesktopBundledAgentArtifactVersion(),
     getProfileForNode: (nodeId) => getDefaultSshService().getProfileForNode(nodeId),
   });
   // Servers the Agent runs stop when it restarts, whatever the update method,
-  // so every update path asks first and skips a computer with running servers.
-  const skipIfServersRunning = async (entry) => {
-    try {
-      const listed = await listInstancesForNode({ nodeId: entry.nodeId });
-      const instances = Array.isArray(listed) ? listed : Array.isArray(listed?.instances) ? listed.instances : [];
-      // Only servers the restart would stop; service-managed ones keep running.
-      const running = serversStoppedByAgentRestart(instances);
-      if (running.length) {
-        return { code: "REMOTE_AGENT_UPDATE_SERVERS_RUNNING", message: `${running.length} server${running.length === 1 ? " is" : "s are"} running on ${entry.name} (${running.map((instance) => instance.displayName || instance.id).slice(0, 3).join(", ")}). Stop ${running.length === 1 ? "it" : "them"} first; updating restarts the Agent.` };
-      }
-      return null;
-    } catch (error) {
-      return { code: "REMOTE_AGENT_UPDATE_WORKLOADS_UNKNOWN", message: `Could not check ${entry.name}'s servers (${error?.message || "unknown error"}), so it was not updated.` };
-    }
-  };
+  // so every update path checks again right before it starts and skips a
+  // computer with running servers.
+  const readServers = (entry) => listInstancesForNode({ nodeId: entry.nodeId });
+  const skipIfServersRunning = async (entry) => updateBlockedByServers(entry, await readServersForUpdate(entry, readServers));
   // Live Agent update progress for every open window (steps as they change).
   // Step text carries node names, builds and paths on the node, never secrets.
   const broadcastAgentUpdateProgress = (payload) => {
@@ -215,17 +205,11 @@ function registerNodesIpc() {
       }
     });
   };
-  const runAgentUpdate = (nodeId, trigger) => updateRemoteAgent(nodeId, {
-    onProgress: ({ steps }) => broadcastAgentUpdateProgress({ nodeId, trigger, state: "running", steps }),
-  });
-  const historyRecorder = (trigger) => {
-    const ids = new Map();
-    return (entry, outcome) => {
-      if (!ids.has(entry.nodeId)) ids.set(entry.nodeId, { id: `${Date.now()}-${entry.nodeId}`, at: new Date().toISOString() });
-      const { id, at } = ids.get(entry.nodeId);
-      recordUpdateHistory(agentUpdateConfigDir(), historyEntryFor({ id, at, trigger, overviewEntry: entry, outcome }));
-    };
-  };
+  const runAgentUpdate = (entry, trigger) => withUpdateTurn(entry, () => updateRemoteAgent(entry.nodeId, {
+    onProgress: ({ steps }) => broadcastAgentUpdateProgress({ nodeId: entry.nodeId, trigger, state: "running", steps }),
+  }));
+  const historyRecorder = (trigger) => createUpdateHistoryRecorder(agentUpdateConfigDir, trigger);
+  const updateHistory = () => presentUpdateHistory(readUpdateHistory(agentUpdateConfigDir()).slice(0, 50));
   ipcMain.handle("nodes:updateAgent", async (_, payload = {}) => invokeNodeOperation(async () => {
     const context = requireNodeContext(payload, "node agent update");
     requireLocalOwnerAuthenticated("nodes:update-agent", "Unlock AnxHost to update a node Agent.");
@@ -241,12 +225,12 @@ function registerNodesIpc() {
     }
     record(entry, { status: "running" });
     try {
-      const result = await runAgentUpdate(context.nodeId, "manual");
+      const result = await runAgentUpdate(entry, "manual");
       record(entry, { status: result?.upToDate ? "up-to-date" : "succeeded", result });
       broadcastAgentUpdateProgress({ nodeId: context.nodeId, trigger: "manual", state: "complete", steps: result?.steps || [] });
       return result;
     } catch (error) {
-      record(entry, { status: error?.code === "REMOTE_AGENT_UPDATE_SUDO_REQUIRED" ? "needs-approval" : "failed", error });
+      record(entry, { status: failedUpdateStatus(error), error });
       broadcastAgentUpdateProgress({ nodeId: context.nodeId, trigger: "manual", state: "failed", steps: Array.isArray(error?.steps) ? error.steps : [], message: error?.message || null });
       // The node reports a newer Agent than this Desktop bundles; the service
       // refuses the downgrade, so point the user at the supported path.
@@ -261,7 +245,8 @@ function registerNodesIpc() {
   ipcMain.handle("nodes:agentUpdateOverview", async () => invokeNodeOperation(async () => {
     requireLocalOwnerAuthenticated("nodes:agent-update-overview", "Unlock AnxHost to see Agent versions.");
     requirePermission("settings:write", "agent-updates");
-    return agentUpdateOverview();
+    // Only here, for the person deciding: each update checks again by itself.
+    return agentUpdateOverview({ readServers });
   }));
   ipcMain.handle("nodes:updateAllAgents", async () => invokeNodeOperation(async () => {
     requireLocalOwnerAuthenticated("nodes:update-all-agents", "Unlock AnxHost to update Agents.");
@@ -270,7 +255,7 @@ function registerNodesIpc() {
     const overview = await agentUpdateOverview();
     return updateAllAgents({
       overview,
-      updateAgent: (nodeId) => runAgentUpdate(nodeId, "update-all"),
+      updateAgent: (nodeId, entry) => runAgentUpdate(entry, "update-all"),
       before: skipIfServersRunning,
       record: historyRecorder("update-all"),
       onProgress: (progress) => broadcastAgentUpdateProgress({ ...progress, trigger: "update-all", fleet: true }),
@@ -282,22 +267,22 @@ function registerNodesIpc() {
   ipcMain.handle("nodes:getAgentAutoUpdate", async () => invokeNodeOperation(async () => {
     requireLocalOwnerAuthenticated("nodes:agent-auto-update", "Unlock AnxHost to see automatic Agent updates.");
     requirePermission("settings:write", "agent-updates");
-    return { policy: readAutoUpdatePolicy(agentUpdateConfigDir()), history: readUpdateHistory(agentUpdateConfigDir()).slice(0, 50) };
+    return { policy: readAutoUpdatePolicy(agentUpdateConfigDir()), history: updateHistory() };
   }));
   ipcMain.handle("nodes:setAgentAutoUpdate", async (_, payload = {}) => invokeNodeOperation(async () => {
     requireLocalOwnerAuthenticated("nodes:agent-auto-update", "Unlock AnxHost to change automatic Agent updates.");
     requirePermission("settings:write", "agent-updates");
     const policy = writeAutoUpdatePolicy(agentUpdateConfigDir(), payload.policy || {});
     audit({ action: "node.agent-auto-update.set", target: "fleet", enabled: policy.enabled, mode: policy.mode, computers: policy.nodeIds.length });
-    return { policy, history: readUpdateHistory(agentUpdateConfigDir()).slice(0, 50) };
+    return { policy, history: updateHistory() };
   }));
   const autoRecord = historyRecorder("automatic");
   startAgentAutoUpdateScheduler({
     configDir: agentUpdateConfigDir,
     getOverview: agentUpdateOverview,
-    updateAgent: (nodeId) => {
+    updateAgent: (nodeId, entry) => {
       audit({ action: "node.auto-update-agent", target: nodeId });
-      return runAgentUpdate(nodeId, "automatic");
+      return runAgentUpdate(entry, "automatic");
     },
     before: skipIfServersRunning,
     record: autoRecord,

@@ -182,10 +182,21 @@
 
   // One computer's Agent, from classifyNodeAgentUpdate. `blocker` is set when
   // an update exists but can't run from here, with the reason in words.
+  function joinNames(names, limit = 3) {
+    const shown = names.slice(0, limit);
+    const more = names.length - shown.length;
+    if (more > 0) return `${shown.join(", ")} and ${more} more`;
+    return shown.length < 2 ? shown.join("") : `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}`;
+  }
+
   function describeAgentRow(entry) {
     const e = entry || {};
     const known = AGENT_STATES[e.state] || AGENT_STATES.unknown;
     const needsSetup = e.state === "update-available" && !e.canUpdate;
+    const servers = e.canUpdate === true ? e.servers || null : null;
+    const waitsFor = servers && servers.known ? servers.mustStop.map((server) => server.name) : [];
+    const serversUnknown = Boolean(servers) && !servers.known;
+    const waits = waitsFor.length > 0 || serversUnknown;
     const knownBuild = text(e.installedBuild) ? formatBuild(e.installedBuild, null) : "";
     return {
       nodeId: e.nodeId || null,
@@ -193,13 +204,23 @@
       // This PC's Agent ships inside the app, so its build is the app's.
       build: knownBuild || (e.state === "local" ? "Same build as this app" : "Build not reported"),
       targetBuild: e.targetBuild ? formatBuild(e.targetBuild, null) : null,
-      tone: needsSetup ? "warning" : known.tone,
-      label: needsSetup ? "Update available, needs setup" : known.label,
+      tone: needsSetup || waits ? "warning" : known.tone,
+      label: needsSetup ? "Update available, needs setup" : waitsFor.length ? "Update available, stop servers first" : serversUnknown ? "Update available, servers not checked" : known.label,
       canUpdate: e.canUpdate === true,
-      blocker: needsSetup || ["unknown-build", "newer-than-desktop", "unsupported"].includes(e.state) ? text(e.reason) : "",
+      pending: e.state === "update-available",
+      // Set up and nothing to stop: choosing Update would start now.
+      ready: e.canUpdate === true && !waits,
+      waitsFor,
+      blocker: waitsFor.length
+        ? `Stop ${joinNames(waitsFor)} first. Updating restarts this Agent, which would stop ${waitsFor.length === 1 ? "it" : "them"}.`
+        : serversUnknown ? `AnxHost couldn't read this computer's servers (${text(servers.message) || "no reason given"}), so it won't update it yet.`
+        : needsSetup || ["unknown-build", "newer-than-desktop", "unsupported"].includes(e.state) ? text(e.reason) : "",
       interruption: e.state === "update-available"
-        ? "Updating restarts this Agent. A package install waits until its servers are stopped; Docker containers and separate services keep running."
+        ? servers && servers.known
+          ? `${waitsFor.length ? "" : "Updating restarts this Agent. "}${servers.keepRunning.length ? `${joinNames(servers.keepRunning.map((server) => server.name))} and Docker containers keep` : "Docker containers and separate services keep"} running.`
+          : "Updating restarts this Agent. AnxHost won't update it while servers it runs are on; Docker containers and separate services keep running."
         : "",
+      recovery: e.canUpdate === true ? "If the new Agent doesn't come up, AnxHost puts the previous one back and checks it." : "",
     };
   }
 
@@ -208,12 +229,14 @@
     const remote = rows.filter((row) => row.label !== AGENT_STATES.local.label);
     if (!rows.length) return { headline: "No computers are connected yet.", rows };
     const upToDate = remote.filter((row) => row.label === AGENT_STATES["up-to-date"].label).length;
-    const ready = remote.filter((row) => row.canUpdate).length;
-    const needsHelp = remote.filter((row) => row.blocker).length;
+    const ready = remote.filter((row) => row.ready).length;
+    const waiting = remote.filter((row) => row.waitsFor.length).length;
+    const needsHelp = remote.filter((row) => row.blocker && !row.waitsFor.length).length;
     const parts = [];
     if (!remote.length) parts.push("Only this PC is connected. Its Agent updates with this app.");
     else parts.push(`${upToDate} of ${remote.length} other ${remote.length === 1 ? "computer is" : "computers are"} up to date.`);
     if (ready) parts.push(`${ready} can be updated from here, one at a time.`);
+    if (waiting) parts.push(`${waiting} ${waiting === 1 ? "waits" : "wait"} until running servers are stopped.`);
     if (needsHelp) parts.push(`${needsHelp} ${needsHelp === 1 ? "needs" : "need"} a step from you first.`);
     return { headline: parts.join(" "), rows };
   }
@@ -233,6 +256,7 @@
     succeeded: { tone: "ok", word: "updated" },
     "up-to-date": { tone: "ok", word: "already up to date" },
     skipped: { tone: "muted", word: "skipped" },
+    interrupted: { tone: "warning", word: "update was interrupted" },
     failed: { tone: "critical", word: "update failed" },
     "needs-approval": { tone: "warning", word: "needs your approval" },
     available: { tone: "info", word: "update available" },

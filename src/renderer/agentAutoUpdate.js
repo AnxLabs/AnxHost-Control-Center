@@ -13,6 +13,7 @@
     succeeded: "Updated",
     "up-to-date": "Already up to date",
     skipped: "Skipped",
+    interrupted: "Interrupted",
     failed: "Failed",
     "needs-approval": "Needs your approval",
     available: "Update available",

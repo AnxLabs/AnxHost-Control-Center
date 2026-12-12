@@ -57,11 +57,64 @@ function classifyNodeAgentUpdate(node, { desktopBuild, profile } = {}) {
   return { ...base, state: "update-available", canUpdate: true, reason: `Update ${base.installedBuild} → ${desktopBuild}.` };
 }
 
-async function getAgentUpdateOverview({ listNodes, desktopBuild, getProfileForNode }) {
+// readServers(entry), optional, returns one computer's servers. It is asked only
+// about computers that could be updated now, so an overview costs at most one
+// extra request per pending update.
+async function getAgentUpdateOverview({ listNodes, desktopBuild, getProfileForNode, readServers = null }) {
   const nodes = await listNodes();
-  const entries = (Array.isArray(nodes) ? nodes : []).map((node) => classifyNodeAgentUpdate(node, { desktopBuild, profile: getProfileForNode(node.id) }));
+  const entries = await Promise.all((Array.isArray(nodes) ? nodes : []).map(async (node) => {
+    const entry = classifyNodeAgentUpdate(node, { desktopBuild, profile: getProfileForNode(node.id) });
+    return readServers && entry.canUpdate ? { ...entry, servers: await readServersForUpdate(entry, readServers) } : entry;
+  }));
   const counts = entries.reduce((totals, entry) => ({ ...totals, [entry.state]: (totals[entry.state] || 0) + 1 }), {});
   return { desktopBuild: desktopBuild || null, nodes: entries, counts, updatable: entries.filter((entry) => entry.canUpdate).length };
+}
+
+// What an Agent restart does to one computer's servers. A list that can't be
+// read is "not known", never "nothing is running".
+async function readServersForUpdate(entry, readServers) {
+  try {
+    const listed = await readServers(entry);
+    const instances = Array.isArray(listed) ? listed : listed?.instances;
+    if (!Array.isArray(instances)) throw new Error("the computer sent no server list");
+    const named = (instance) => ({ id: instance.id, name: instance.displayName || instance.name || instance.id });
+    return {
+      known: true,
+      mustStop: serversStoppedByAgentRestart(instances).map(named),
+      // Servers with their own system service outlive the Agent.
+      keepRunning: instances.filter((instance) => instance?.type === "systemd-service" && ACTIVE_SERVER_STATES.has(String(instance.state || "").toLowerCase())).map(named),
+    };
+  } catch (error) {
+    return { known: false, message: error?.message || "unknown error", mustStop: [], keepRunning: [] };
+  }
+}
+
+// The check made right before an update, from a fresh read: null to go ahead,
+// or the reason this computer is not updated now.
+function updateBlockedByServers(entry, servers) {
+  if (!servers.known) {
+    return { code: "REMOTE_AGENT_UPDATE_WORKLOADS_UNKNOWN", message: `Could not check ${entry.name}'s servers (${servers.message}), so it was not updated.` };
+  }
+  const count = servers.mustStop.length;
+  if (!count) return null;
+  const names = servers.mustStop.map((server) => server.name).slice(0, 3).join(", ");
+  return { code: "REMOTE_AGENT_UPDATE_SERVERS_RUNNING", message: `${count} server${count === 1 ? " is" : "s are"} running on ${entry.name} (${names}${count > 3 ? ", …" : ""}). Stop ${count === 1 ? "it" : "them"} first; updating restarts the Agent.` };
+}
+
+// One Agent update at a time for the whole app: Update, Update all and the
+// automatic window all take this turn, so two of them can't restart two
+// computers' Agents at once.
+let updateTurn = null;
+async function withUpdateTurn(entry, run) {
+  if (updateTurn) {
+    throw Object.assign(new Error(`${updateTurn.name}'s Agent is being updated. Agents update one at a time, so ${updateTurn.nodeId === entry.nodeId ? "wait for that update to finish" : `${entry.name} was not started`}.`), { code: "AGENT_UPDATE_BUSY" });
+  }
+  updateTurn = { nodeId: entry.nodeId, name: entry.name || entry.nodeId };
+  try {
+    return await run();
+  } finally {
+    updateTurn = null;
+  }
 }
 
 // One at a time, so a bad build stops at the first node it breaks instead of
@@ -73,6 +126,7 @@ const NON_STOPPING_CODES = new Set([
   "REMOTE_AGENT_UPDATE_SUDO_REQUIRED",
   "REMOTE_AGENT_UPDATE_ROLLBACK_UNAVAILABLE",
   "REMOTE_AGENT_UPDATE_NODE_UNHEALTHY",
+  "AGENT_UPDATE_BUSY",
 ]);
 
 // Hooks, all optional:
@@ -81,6 +135,12 @@ const NON_STOPPING_CODES = new Set([
 //   shouldContinue() -> false stops before the next computer (automatic
 //                       updates switched off mid-run)
 //   record(entry, outcome) -> called with "running" and with the final outcome
+function failedUpdateStatus(error) {
+  if (error?.code === "REMOTE_AGENT_UPDATE_SUDO_REQUIRED") return "needs-approval";
+  // Nothing was started, so nothing failed.
+  return error?.code === "AGENT_UPDATE_BUSY" ? "skipped" : "failed";
+}
+
 async function updateAllAgents({ overview, updateAgent, onProgress = () => {}, before = null, shouldContinue = null, record = null }) {
   const targets = overview.nodes.filter((entry) => entry.canUpdate);
   const results = [];
@@ -104,14 +164,14 @@ async function updateAllAgents({ overview, updateAgent, onProgress = () => {}, b
     onProgress({ nodeId: entry.nodeId, name: entry.name, state: "running" });
     await note(entry, { status: "running" });
     try {
-      const result = await updateAgent(entry.nodeId);
+      const result = await updateAgent(entry.nodeId, entry);
       results.push({ nodeId: entry.nodeId, name: entry.name, ok: true, updated: result?.updated === true, upToDate: result?.upToDate === true, targetBuild: entry.targetBuild });
       await note(entry, { status: result?.upToDate ? "up-to-date" : "succeeded", result });
       onProgress({ nodeId: entry.nodeId, name: entry.name, state: "complete" });
     } catch (error) {
       const stops = !NON_STOPPING_CODES.has(error?.code);
       results.push({ nodeId: entry.nodeId, name: entry.name, ok: false, code: error?.code || "AGENT_UPDATE_FAILED", message: error?.message || String(error), manualCommand: error?.details?.manualCommand || null });
-      await note(entry, { status: error?.code === "REMOTE_AGENT_UPDATE_SUDO_REQUIRED" ? "needs-approval" : "failed", error });
+      await note(entry, { status: failedUpdateStatus(error), error });
       onProgress({ nodeId: entry.nodeId, name: entry.name, state: "failed", code: error?.code || null });
       if (stops) {
         stoppedBy = { code: "AGENT_UPDATE_NOT_STARTED", message: "Not started: an earlier update failed." };
@@ -158,6 +218,35 @@ function recordUpdateHistory(configDir, entry) {
   else entries.unshift(entry);
   writeJsonAtomic(path.join(configDir, HISTORY_FILENAME), { schemaVersion: 1, entries: entries.slice(0, HISTORY_LIMIT) });
   return entry;
+}
+
+// Attempts this run of the app is working on. An entry saved as "running" that
+// isn't one of them was cut off (the app closed or crashed), so it is shown as
+// interrupted instead of as still going. The file keeps what was recorded.
+const activeAttempts = new Set();
+
+function presentUpdateHistory(entries) {
+  return (Array.isArray(entries) ? entries : []).map((entry) => (entry?.status === "running" && !activeAttempts.has(entry.id)
+    ? { ...entry, status: "interrupted", message: "AnxHost closed before this update finished, so its result isn't known. Check which build this computer's Agent reports now." }
+    : entry));
+}
+
+// record(entry, outcome) for one kind of trigger. Each attempt gets its own
+// entry, updated in place from "running" to its result.
+function createUpdateHistoryRecorder(configDir, trigger) {
+  const open = new Map();
+  let sequence = 0;
+  return (entry, outcome) => {
+    const attempt = open.get(entry.nodeId) || { id: `${Date.now()}-${sequence += 1}-${entry.nodeId}`, at: new Date().toISOString() };
+    if (outcome.status === "running") {
+      open.set(entry.nodeId, attempt);
+      activeAttempts.add(attempt.id);
+    } else {
+      open.delete(entry.nodeId);
+      activeAttempts.delete(attempt.id);
+    }
+    recordUpdateHistory(typeof configDir === "function" ? configDir() : configDir, historyEntryFor({ ...attempt, trigger, overviewEntry: entry, outcome }));
+  };
 }
 
 // Turns an update outcome into a history entry. Rollback is reported from
@@ -333,8 +422,14 @@ module.exports = {
   serversStoppedByAgentRestart,
   HISTORY_FILENAME,
   historyEntryFor,
+  presentUpdateHistory,
+  readServersForUpdate,
   readUpdateHistory,
   recordUpdateHistory,
+  createUpdateHistoryRecorder,
+  failedUpdateStatus,
+  updateBlockedByServers,
+  withUpdateTurn,
   writeAutoUpdatePolicy,
   DEFAULT_AUTO_UPDATE_POLICY,
   classifyNodeAgentUpdate,

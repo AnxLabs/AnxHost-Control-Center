@@ -141,6 +141,46 @@ async function main() {
       await shot(page, `h5-${width}`);
     }
 
+    // ---------------------------------------------------------------- U1-U3
+    // Only the SSH profile lookup is a stand-in: no update is started.
+    await evaluateMain(app, () => {
+      const ssh = process.mainModule.require("./src/services/remoteAgentUpdateService").getDefaultSshService();
+      ssh.getProfileForNode = (nodeId) => (["attic", "rented"].includes(nodeId) ? { id: "qa", displayName: "QA key", authType: "privateKey" } : null);
+    });
+    attic.state.instances = [
+      { id: "valheim", displayName: "Valheim", type: "custom-command", state: "Running", processState: "Running", processRunning: true },
+      { id: "site", displayName: "Website", type: "systemd-service", state: "Running", processState: "Running", processRunning: true },
+    ];
+    rented.state.build = "2.0-build217";
+    rented.state.instances = [];
+    await qa.setViewport(1280, 800);
+    await checkNow(page);
+    const hub = await page.evaluate(async () => {
+      await refreshUpdateHubDetails();
+      const rows = [...document.querySelectorAll("[data-update-hub-agents] > li")].map((item) => [item.querySelector("strong").textContent, item.textContent]);
+      return { rows: Object.fromEntries(rows), summary: document.querySelector("[data-update-hub-agents-summary]").textContent };
+    });
+    check("U1", /stop servers first/.test(hub.rows["Attic PC"]) && /Stop Valheim first\./.test(hub.rows["Attic PC"]) && /Website and Docker containers keep running/.test(hub.rows["Attic PC"]), `a computer with a running server says which one to stop (${hub.rows["Attic PC"]})`);
+    check("U1", /Update available/.test(hub.rows["Rented server"]) && /puts the previous one back/.test(hub.rows["Rented server"]) && !/first\./.test(hub.rows["Rented server"]), `a ready computer says what happens if it fails (${hub.rows["Rented server"]})`);
+    check("U1", /1 can be updated from here, one at a time\. 1 waits until running servers are stopped\./.test(hub.summary), hub.summary);
+
+    const pending = page.evaluate(() => confirmUpdateAllAgents());
+    const updateDialog = '.app-modal[aria-label="Update the Agent on Rented server?"]';
+    await page.waitForSelector(updateDialog, { timeout: 15000 });
+    const modal = await page.evaluate((selector) => {
+      const dialog = document.querySelector(selector);
+      const rows = Object.fromEntries([...dialog.querySelectorAll("dt")].map((dt) => [dt.textContent, dt.nextElementSibling.textContent]));
+      return { title: dialog.querySelector("h2").textContent, rows };
+    }, updateDialog);
+    check("U2", modal.title === "Update the Agent on Rented server?" && /^Build 217 → Build \d+$/.test(modal.rows["1. Rented server"]) && /Stop Valheim first/.test(modal.rows["Not now: Attic PC"]), `Update all names the order and what waits (${JSON.stringify(modal)})`);
+    await shot(page, "u2-update-all");
+    await page.click(`${updateDialog} .app-modal__close`);
+    check("U2", !(await pending), "cancelling it updates nothing");
+
+    rented.state.routes["/api/v1/instances"] = (request, send) => send(500, { error: { code: "LIST_FAILED", message: "List failed." } });
+    const none = await page.evaluate(async () => ({ answer: await confirmUpdateAllAgents(), message: agentControlMessage.textContent, open: Boolean(document.querySelector('.app-modal[aria-label^="Update the Agent"]')) }));
+    check("U3", !none.answer && !none.open && !/QA Computer/.test(none.message) && /No Agent can be updated now\./.test(none.message) && /Rented server: AnxHost couldn't read this computer's servers/.test(none.message), `a server list that can't be read is not taken as empty (${none.message})`);
+
     const errors = qa.rendererErrors.filter((message) => !/ResizeObserver/.test(message));
     check("--", errors.length === 0, `no renderer errors (${errors.slice(0, 2).join("; ") || "none"})`);
     void app;

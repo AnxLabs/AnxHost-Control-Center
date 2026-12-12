@@ -5711,9 +5711,14 @@ async function confirmRemoteAgentUpdate(support = {}, fallbackName = "this node"
   }
   const method = getRemoteAgentUpdateMethod(support);
   const host = support.verification?.hostname || null;
-  const restartNote = method === "package"
-    ? "The Agent restarts. AnxHost refuses the update while servers run under the Agent. Docker containers and services with their own system unit keep running, and other system services are not restarted (needrestart is told to list only)."
-    : "The Agent restarts, so servers it runs on this computer stop. Docker containers and services with their own system unit keep running.";
+  // The update would be refused, so say what to do instead of asking.
+  const row = entry?.servers && window.AnxUpdateExperience ? window.AnxUpdateExperience.describeAgentRow(entry) : null;
+  if (row?.canUpdate && !row.ready) {
+    if (agentControlMessage) agentControlMessage.textContent = `${nodeName} was not updated. ${row.blocker}`;
+    showToast(`${nodeName}: ${row.blocker}`, "warning");
+    return false;
+  }
+  const restartNote = `The Agent restarts. AnxHost refuses the update while servers run under the Agent. Docker containers and services with their own system unit keep running${method === "package" ? ", and other system services are not restarted (needrestart is told to list only)" : ""}.`;
   return createSecurityConfirmation({
     eyebrow: "Agent update",
     title: `Update the Agent on ${nodeName}?`,
@@ -5733,6 +5738,35 @@ async function confirmRemoteAgentUpdate(support = {}, fallbackName = "this node"
       ["Method", method === "package" ? "Verified release package (apt)" : method === "runtime" ? "This app's Agent runtime" : "Chosen when the update starts"],
     ],
     confirmLabel: "Update Agent",
+  });
+}
+
+// Update all: the computers it would update, in order, and the ones it leaves
+// alone with the reason, read now. Asks nothing when none is ready.
+async function confirmUpdateAllAgents() {
+  const model = window.AnxUpdateExperience;
+  const overview = await getDesktopApiState().api?.nodes?.agentUpdateOverview?.();
+  const rows = model.describeAgentSummary(overview).rows;
+  const ready = rows.filter((row) => row.ready);
+  const waiting = rows.filter((row) => row.pending && !row.ready);
+  if (!ready.length) {
+    const message = waiting.length
+      ? `No Agent can be updated now. ${waiting.map((row) => `${row.name}: ${row.blocker}`).join(" ")}`
+      : "Every connected Agent is already up to date.";
+    if (agentControlMessage) agentControlMessage.textContent = message;
+    showToast(waiting.length ? "No Agent can be updated now." : message, waiting.length ? "warning" : "info");
+    return false;
+  }
+  return createSecurityConfirmation({
+    eyebrow: "Agent updates",
+    title: ready.length === 1 ? `Update the Agent on ${ready[0].name}?` : `Update the Agents on ${ready.length} computers?`,
+    message: "AnxHost updates one computer, checks that its Agent came back, then starts the next. It checks each computer's servers again right before updating it.",
+    impact: describeAgentControlImpact("updateAllAgents", false),
+    details: [
+      ...ready.map((row, index) => [`${index + 1}. ${row.name}`, `${row.build} → ${row.targetBuild}`]),
+      ...waiting.map((row) => [`Not now: ${row.name}`, row.blocker]),
+    ],
+    confirmLabel: ready.length === 1 ? "Update Agent" : "Update one by one",
   });
 }
 
@@ -7640,9 +7674,17 @@ async function runAgentControlAction(action, { target = "selected" } = {}) {
     },
     confirmLabel: action === "stop" ? "Stop Agent" : "Restart Agent",
   }))) return;
-  const destructive = { stop: ["Stop local Agent?", "Active Agent operations will disconnect."], restart: ["Restart local Agent?", "Active Agent operations will disconnect while it restarts."], rotateToken: ["Rotate the Agent token?", "This PC's Agent gets a new credential and restarts to use it."], forceRestart: ["Force restart local Agent?", "The Agent process will be terminated immediately."], repairAgent: ["Repair local Agent?", "Background registration will be reinstalled and the Agent restarted."], stopOldLocalAgentAndRepair: ["Stop Old Local Agent and Repair?", "AnxHost will stop only a verified old AnxHost Local Agent process, recreate local credentials, and repair Windows startup registration."], updateAllAgents: ["Update all Agents?", "AnxHost updates each connected Linux computer's Agent to this Desktop's build over SSH, one at a time. Package installs use the verified release package and roll back if the new Agent doesn't come up. A computer with servers running under its Agent is skipped; Docker containers and separate system services keep running."], updateAgent: remoteUpdateSupport.supported ? ["Update the Agent on this node?", "AnxHost updates the node's Agent to this Desktop's build over SSH: from the verified release package when the Agent is installed as a package, otherwise from the bundled runtime. It backs up, restarts and verifies the Agent, and rolls back if it doesn't come up. Servers running under the Agent stop during the restart; a package install is refused while any run."] : ["Update Local Agent?", "AnxHost will back up Agent configuration, stop the Local Agent, repair the bundled runtime registration, restart it, and verify health."], uninstallService: ["Uninstall Agent background service?", "Automatic startup will be removed."], resetConfig: ["Reset Agent configuration?", "Current settings will be backed up before defaults are restored."] }[action];
+  const destructive = { stop: ["Stop local Agent?", "Active Agent operations will disconnect."], restart: ["Restart local Agent?", "Active Agent operations will disconnect while it restarts."], rotateToken: ["Rotate the Agent token?", "This PC's Agent gets a new credential and restarts to use it."], forceRestart: ["Force restart local Agent?", "The Agent process will be terminated immediately."], repairAgent: ["Repair local Agent?", "Background registration will be reinstalled and the Agent restarted."], stopOldLocalAgentAndRepair: ["Stop Old Local Agent and Repair?", "AnxHost will stop only a verified old AnxHost Local Agent process, recreate local credentials, and repair Windows startup registration."], updateAgent: remoteUpdateSupport.supported ? ["Update the Agent on this node?", "AnxHost updates the node's Agent to this Desktop's build over SSH: from the verified release package when the Agent is installed as a package, otherwise from the bundled runtime. It backs up, restarts and verifies the Agent, and rolls back if it doesn't come up. The update is refused while servers run under the Agent."] : ["Update Local Agent?", "AnxHost will back up Agent configuration, stop the Local Agent, repair the bundled runtime registration, restart it, and verify health."], uninstallService: ["Uninstall Agent background service?", "Automatic startup will be removed."], resetConfig: ["Reset Agent configuration?", "Current settings will be backed up before defaults are restored."] }[action];
   if (action === "updateAgent" && remoteUpdateSupport.supported) {
     if (!(await confirmRemoteAgentUpdate(remoteUpdateSupport, remoteNodeName))) return;
+  } else if (action === "updateAllAgents") {
+    try {
+      if (!(await confirmUpdateAllAgents())) return;
+    } catch (error) {
+      if (agentControlMessage) agentControlMessage.textContent = error?.message || "Agent versions could not be read, so nothing was updated.";
+      showToast(error?.message || "Agent versions could not be read, so nothing was updated.", "warning");
+      return;
+    }
   } else if (destructive && !remoteLifecycleAction && !(await createSecurityConfirmation({ title: destructive[0], message: destructive[1], impact: describeAgentControlImpact(action, isLocalActionTarget), confirmLabel: "Continue" }))) return;
   if (action === "startPairingSession" && getAgentPairingTargetPayload().local === true && agentPairingNetworkOptIn?.checked === true) {
     // When the Agent is already reachable, the service writes no opt-in marker
@@ -49084,6 +49126,7 @@ function buildUpdateHubAgentItem(row) {
   item.append(head, createTextElement("small", row.targetBuild && row.canUpdate ? `${row.build} → ${row.targetBuild}` : row.build));
   if (row.blocker) item.append(createTextElement("p", row.blocker, "update-hub__blocker"));
   if (row.canUpdate && row.interruption) item.append(createTextElement("small", row.interruption));
+  if (row.ready && row.recovery) item.append(createTextElement("small", row.recovery));
   return item;
 }
 

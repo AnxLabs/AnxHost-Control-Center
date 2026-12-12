@@ -115,6 +115,28 @@ check("A4", "the summary counts other computers, one at a time", () => {
   assert.strictEqual(summary.rows.length, 3);
 });
 
+check("A5", "a computer with running servers says which to stop; a separate service isn't one of them", () => {
+  const base = { state: "update-available", canUpdate: true, name: "Anxlab", installedBuild: "2.0-build218", targetBuild: "2.1-build220" };
+  const waits = ux.describeAgentRow({ ...base, servers: { known: true, mustStop: [{ id: "p", name: "Palworld" }, { id: "h", name: "Hytale" }], keepRunning: [{ id: "r", name: "AnxRP" }] } });
+  assert.strictEqual(waits.ready, false);
+  assert.strictEqual(waits.label, "Update available, stop servers first");
+  assert.match(waits.blocker, /^Stop Palworld and Hytale first\./);
+  assert.match(waits.interruption, /AnxRP and Docker containers keep running/);
+  const unknown = ux.describeAgentRow({ ...base, servers: { known: false, message: "timed out", mustStop: [], keepRunning: [] } });
+  assert.strictEqual(unknown.ready, false);
+  assert.match(unknown.blocker, /couldn't read this computer's servers \(timed out\)/);
+  const ready = ux.describeAgentRow({ ...base, servers: { known: true, mustStop: [], keepRunning: [] } });
+  assert.strictEqual(ready.ready, true);
+  assert.match(ready.recovery, /puts the previous one back/);
+  assert.strictEqual(ux.describeAgentSummary({ nodes: [{ ...base, servers: { known: true, mustStop: [{ name: "Palworld" }], keepRunning: [] } }, { ...base, name: "VPS", servers: { known: true, mustStop: [], keepRunning: [] } }] }).headline,
+    "0 of 2 other computers are up to date. 1 can be updated from here, one at a time. 1 waits until running servers are stopped.");
+});
+check("A6", "an interrupted update is not shown as still running", () => {
+  const entry = ux.describeHistoryEntry({ name: "VPS", status: "interrupted", fromBuild: "2.0-build218", toBuild: "2.1-build220", at: "x" });
+  assert.strictEqual(entry.title, "VPS: Agent update was interrupted");
+  assert.strictEqual(entry.tone, "warning");
+});
+
 check("H1", "app and Agent history merge newest first", () => {
   const merged = ux.mergeHistory(
     [{ kind: "app", event: "update-confirmed", toVersion: "2.0", toBuild: 218, at: "2026-11-28T10:00:00Z" }],
