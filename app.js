@@ -42536,17 +42536,10 @@ function stopNodeRefreshPolling() {
   }
 }
 
-// V2-G Wave 2 fleet aggregation strip: a desktop-side roll-up over every
-// registered node (connection state the registry already polls, plus live
-// instance/job counts the fleet service reads per node). The strip renders from
-// the cached summary; only explicit refreshes and page opens fetch it.
-function getFleetTone(status) {
-  if (status === "online") return "ok";
-  if (status === "degraded" || status === "connecting" || status === "unknown") return "warning";
-  if (status === "authentication_failed" || status === "agent_incompatible" || status === "offline") return "critical";
-  return "planned";
-}
-
+// Fleet health (Build 220-B; V2-G Wave 2 before it): what the main process
+// found about every registered computer. The panel renders from the last
+// summary, which is read every 30 s (homeDashboard.js), on page open and on
+// Check now.
 function getFleetTargetNodes() {
   const groupFilter = getNodeGroupFilterValue();
   return (nodesState.nodes || []).filter((node) => node.kind === "agent" && nodeMatchesGroupFilter(node, groupFilter));
@@ -42595,14 +42588,6 @@ function isAgentJobsViewUnsupported(source = null) {
   return status === 404 || status === 405;
 }
 
-function formatFleetInventory(entry) {
-  if (entry.instances.available) {
-    const running = entry.instances.runningInstanceCount || 0;
-    return `${entry.instances.instanceCount} instance${entry.instances.instanceCount === 1 ? "" : "s"} · ${running} running`;
-  }
-  return entry.instances.message || "Instance inventory unavailable.";
-}
-
 function formatFleetJobs(entry) {
   if (!entry.jobs.available) {
     return isAgentJobsViewUnsupported(entry.jobs)
@@ -42623,7 +42608,6 @@ function renderFleetSummary() {
   if (fleetStatus) {
     const groupFilter = getNodeGroupFilterValue();
     const visibleEntries = (fleetState?.nodes || []).filter((entry) => entry.kind === "agent" && nodeMatchesGroupFilter({ group: entry.group }, groupFilter));
-    const onlineCount = visibleEntries.filter((entry) => entry.connection.status === "online").length;
     if (!fleetState) {
       fleetStatus.textContent = securityState?.localOwnerAuthenticated !== true ? "Locked" : "Loading";
       fleetStatus.className = "status-pill status-pill--planned";
@@ -42634,75 +42618,34 @@ function renderFleetSummary() {
       fleetStatus.textContent = "No match";
       fleetStatus.className = "status-pill status-pill--planned";
     } else {
-      fleetStatus.textContent = `${onlineCount}/${visibleEntries.length} Online`;
-      fleetStatus.className = `status-pill status-pill--${onlineCount === visibleEntries.length ? "ok" : onlineCount > 0 ? "warning" : "critical"}`;
+      fleetStatus.textContent = fleetState.health.label;
+      fleetStatus.className = `status-pill status-pill--${fleetState.health.tone}`;
     }
   }
   if (fleetMessage) {
     fleetMessage.textContent = securityState?.localOwnerAuthenticated !== true
-      ? "Unlock AnxHost to aggregate the fleet."
+      ? "Unlock AnxHost to check your computers."
       : fleetState?.error
         ? fleetState.error
         : fleetState?.checkedAt
-          ? `Fleet updated ${formatHealthCheckedAt(fleetState.checkedAt)}.`
-          : "Fleet aggregation has not run yet.";
+          ? `${fleetState.health.summary} Checked ${formatHealthCheckedAt(fleetState.checkedAt)}.`
+          : "Not checked yet.";
   }
   if (fleetRows) {
-    fleetRows.replaceChildren();
-    if (!fleetState) return;
+    if (!fleetState) {
+      fleetRows.replaceChildren();
+      return;
+    }
     const groupFilter = getNodeGroupFilterValue();
     const visibleEntries = (fleetState.nodes || []).filter((entry) => entry.kind === "agent" && nodeMatchesGroupFilter({ group: entry.group }, groupFilter));
     if (!visibleEntries.length) {
       const empty = document.createElement("div");
       empty.className = "nodes-empty-state";
-      empty.textContent = "No fleet nodes match the current group filter.";
-      fleetRows.append(empty);
+      empty.textContent = fleetState.error ? "The computers couldn't be checked." : "No computers are in this group.";
+      fleetRows.replaceChildren(empty);
       return;
     }
-    visibleEntries.forEach((entry) => {
-      const row = document.createElement("article");
-      row.className = "download-item node-card fleet-row";
-      row.dataset.fleetNodeId = entry.nodeId;
-      row.dataset.agentState = getFleetTone(entry.connection.status) === "ok" ? "online" : "offline";
-      const body = document.createElement("div");
-      body.className = "agent-node-copy node-card__body";
-      const header = document.createElement("div");
-      header.className = "node-card__header";
-      const titleGroup = document.createElement("div");
-      const title = document.createElement("strong");
-      title.textContent = entry.displayName;
-      const detail = document.createElement("small");
-      detail.textContent = [entry.group ? `Group: ${entry.group}` : "No group", entry.connection.displayStatus].filter(Boolean).join(" · ");
-      titleGroup.append(title, detail);
-      const badges = document.createElement("div");
-      badges.className = "node-card__badges";
-      badges.append(createNodeBadge(entry.connection.displayStatus || "Unknown", getFleetTone(entry.connection.status)));
-      if (entry.connection.manualDisconnect === true) {
-        badges.append(createNodeBadge("Disconnected by owner", "warning"));
-      }
-      if (entry.enabled === false) {
-        badges.append(createNodeBadge("Disabled", "planned"));
-      }
-      header.append(titleGroup, badges);
-      const meta = document.createElement("dl");
-      meta.className = "node-card__meta";
-      [
-        ["Inventory", formatFleetInventory(entry)],
-        ["Jobs", formatFleetJobs(entry)],
-        ["Last seen", formatHealthCheckedAt(entry.connection.lastSeen)],
-      ].forEach(([label, value]) => {
-        const wrapper = document.createElement("div");
-        const dt = document.createElement("dt");
-        const dd = document.createElement("dd");
-        dt.textContent = label;
-        dd.textContent = value;
-        wrapper.append(dt, dd);
-        meta.append(wrapper);
-      });
-      body.append(header, meta);
-      row.append(body);
-      fleetRows.append(row);
-    });
+    window.AnxFleetHealthPanel.render(fleetRows, fleetState.health, visibleEntries);
   }
 }
 

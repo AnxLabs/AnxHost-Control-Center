@@ -4638,6 +4638,21 @@
               <div class="nodes-summary-card"><span>Health Issues</span><strong data-node-summary="healthIssues">0</strong></div>
             </section>
 
+            <section class="settings-section settings-section--nodes nodes-panel" data-fleet-panel hidden>
+              <div class="settings-section__header">
+                <div>
+                  <h2>Fleet health</h2>
+                  <p>Every computer AnxHost manages, checked every 30 seconds while this window is open.</p>
+                </div>
+                <span class="status-pill status-pill--planned" data-fleet-status>Unknown</span>
+              </div>
+              <div class="nodes-toolbar">
+                <button class="inline-action" type="button" data-fleet-action="refresh">Check now</button>
+                <span class="settings-inline-status" data-fleet-message>Not checked yet.</span>
+              </div>
+              <div class="download-list fleet-health-list" data-fleet-rows></div>
+            </section>
+
             <section class="settings-section settings-section--nodes nodes-panel">
               <div class="settings-section__header">
                 <div>
@@ -4657,21 +4672,6 @@
                 <span class="settings-inline-status" data-node-message>No additional nodes registered.</span>
               </div>
               <div class="download-list" data-node-list></div>
-            </section>
-
-            <section class="settings-section settings-section--nodes nodes-panel" data-fleet-panel hidden>
-              <div class="settings-section__header">
-                <div>
-                  <h2>Fleet</h2>
-                  <p>Aggregated connection, inventory and job outcome roll-up for registered nodes.</p>
-                </div>
-                <span class="status-pill status-pill--planned" data-fleet-status>Unknown</span>
-              </div>
-              <div class="nodes-toolbar">
-                <button class="inline-action" type="button" data-fleet-action="refresh">Refresh Fleet</button>
-                <span class="settings-inline-status" data-fleet-message>Fleet aggregation applies to the filtered node set.</span>
-              </div>
-              <div class="download-list" data-fleet-rows></div>
             </section>
 
             <section class="settings-section settings-section--nodes nodes-panel" data-server-updates-panel>
@@ -5918,6 +5918,7 @@
     <script src="src/shared/updateExperience.js"></script>
     <script src="src/shared/connectivityPresentation.js"></script>
     <script src="app.js"></script>
+    <script src="src/renderer/fleetHealth.js"></script>
     <script src="src/renderer/homeDashboard.js"></script>
     <script src="src/renderer/serverView.js"></script>
     <script src="src/renderer/playersPanel.js"></script>

@@ -515,9 +515,25 @@ async function getCpuTemperature() {
   }
 }
 
+// Whether the system is waiting for a restart to finish its updates. Debian
+// and Ubuntu write this marker; other systems give no answer, and the reply
+// says so instead of reporting "no".
+async function readRebootRequired(options = {}) {
+  const platform = options.platform || process.platform;
+  const marker = options.marker || "/var/run/reboot-required";
+  if (platform !== "linux" || !(await fs.stat(options.distribution || "/etc/debian_version").then(() => true, () => false))) {
+    return { supported: false, required: null, packages: [] };
+  }
+  const required = await fs.stat(marker).then(() => true, (error) => (error.code === "ENOENT" ? false : null));
+  if (required === null) return { supported: false, required: null, packages: [] };
+  const listed = required ? await fs.readFile(`${marker}.pkgs`, "utf8").catch(() => "") : "";
+  const packages = [...new Set(listed.split(/\r?\n/).map((name) => name.trim()).filter((name) => /^[a-z0-9][a-z0-9+.-]{0,80}$/.test(name)))].slice(0, 20);
+  return { supported: true, required, packages };
+}
+
 async function getSystemSummary() {
   const cpuSample = sampleCpu();
-  const [osVersion, disk, network, cpuTemperature, forge, gpuUsage, details] = await Promise.all([
+  const [osVersion, disk, network, cpuTemperature, forge, gpuUsage, details, rebootRequired] = await Promise.all([
     readOsVersion(),
     getDiskUsage(),
     sampleNetwork(),
@@ -525,6 +541,7 @@ async function getSystemSummary() {
     getForgeHealth(),
     sampleGpu(),
     sampleNetworkDetails().catch(() => null),
+    readRebootRequired(),
   ]);
   const cpuTemperatureCelsius = cpuTemperature?.temperatureValid ? cpuTemperature.temperatureCelsius : null;
   const totalMemory = os.totalmem();
@@ -577,6 +594,7 @@ async function getSystemSummary() {
     disk,
     network,
     networkDetails: details,
+    rebootRequired,
     currentTime: new Date().toISOString(),
     source: "agent",
     instanceRoot: getConfig().instanceRoot,
@@ -592,6 +610,7 @@ async function runNetworkCheck() {
 
 module.exports = {
   getSystemSummary,
+  readRebootRequired,
   runNetworkCheck,
   _test: {
     DISK_STATS_UNAVAILABLE,

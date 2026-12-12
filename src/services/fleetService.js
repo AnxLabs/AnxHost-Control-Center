@@ -10,6 +10,9 @@
 // cannot be reached reports its inventory as unavailable instead of inventing
 // totals.
 const agentClient = require("./agentClient");
+const fleetHealth = require("../shared/fleetHealthModel");
+const { createHealthStabilizer } = require("../shared/healthStability");
+const { normalizeAgentArtifactVersion, readDesktopBundledAgentArtifactVersion } = require("../shared/agentBuildIdentity");
 const {
   APPLICATION_HOST_NODE_ID,
   checkNodeHealth,
@@ -26,6 +29,9 @@ const {
 const FLEET_CONCURRENCY_LIMIT = 3;
 const FLEET_QUERY_TIMEOUT_MS = 5000;
 const FLEET_JOB_SAMPLE_LIMIT = 100;
+// The fleet is read every 30 s while a window is open. Docker starts a process
+// on each read, so it is asked at most this often.
+const FLEET_DOCKER_READ_MS = 60 * 1000;
 const FLEET_BATCH_MAX_TARGETS = 100;
 
 const FLEET_ACTIONS = new Set(["start", "stop"]);
@@ -129,6 +135,99 @@ function summarizeJobs(jobsResponse) {
 
 const FLEET_READ_OPTIONS = { suppressConnectionRefusedLog: true, logThrottleMs: 60000 };
 
+// What each computer last reported (Build 220-B), so one that stops answering
+// still shows its last figures, marked as such. Kept in memory only. The key
+// includes the address and device, so a computer saved again under the same id
+// never inherits another computer's figures.
+const lastFacts = new Map();
+const incidentStarts = new Map();
+let stabilizer = createHealthStabilizer();
+
+function factsKey(node) {
+  return [node.id, node.agentUrl || node.baseUrl || "", node.agentIdentity?.deviceId || ""].join("\u0000");
+}
+
+function resetFleetHealth() {
+  lastFacts.clear();
+  incidentStarts.clear();
+  stabilizer = createHealthStabilizer();
+}
+
+// `check` is the health check this pass just made; it carries the resource
+// figures it read from the computer.
+async function readComputerFacts(node, config, inventory, check) {
+  const key = factsKey(node);
+  const previous = lastFacts.get(key) || {};
+  const facts = { ...previous, readErrors: {} };
+  const options = { ...FLEET_READ_OPTIONS, timeoutMs: FLEET_QUERY_TIMEOUT_MS };
+  if (inventory.available) facts.servers = fleetHealth.readServers(inventory.list, new Date().toISOString());
+  else facts.readErrors.servers = inventory.message;
+  if (check?.stats && check.stale !== true) facts.resources = fleetHealth.readResources(check.stats, check.checkedAt || new Date().toISOString());
+  else facts.readErrors.resources = "This computer didn't send its readings.";
+  if (!previous.dockerAskedAt || Date.now() - previous.dockerAskedAt >= FLEET_DOCKER_READ_MS) {
+    facts.dockerAskedAt = Date.now();
+    Object.assign(facts, await readDocker(config, options, previous, facts.readErrors));
+  }
+  lastFacts.set(key, facts);
+  return facts;
+}
+
+// Docker that is missing, stopped or switched off is a normal state and not a
+// problem. Only those say "no containers"; a failed read keeps the last list.
+async function readDocker(config, options, previous, readErrors) {
+  try {
+    const response = await agentClient.getDockerContainers(config, { ...options, stats: false });
+    if (response?.installed === false) return { dockerState: "not-installed", containers: null };
+    if (response?.daemonRunning === false) return { dockerState: "not-running", containers: null };
+    const containers = Array.isArray(response) ? response : response?.containers;
+    if (!Array.isArray(containers)) return { dockerState: "unavailable", containers: previous.containers || null };
+    return { dockerState: "ok", containers: fleetHealth.readContainers(containers, new Date().toISOString()) };
+  } catch (error) {
+    if (/DOCKER_(DISABLED|NOT_INSTALLED|UNAVAILABLE|DAEMON|NOT_RUNNING)|FEATURE_DISABLED|PERMISSION_DENIED|FORBIDDEN/i.test(String(error?.code || ""))) {
+      return { dockerState: "off", containers: null };
+    }
+    readErrors.containers = error?.message || "Docker couldn't be read.";
+    return { dockerState: "unavailable", containers: previous.containers || null };
+  }
+}
+
+// One computer's health, from its own registry entry and its own last facts.
+function describeNodeHealth(node, now = Date.now()) {
+  const key = factsKey(node);
+  const facts = lastFacts.get(key) || {};
+  const connection = summarizeConnection(node);
+  const health = fleetHealth.describeComputer({
+    nodeId: node.id,
+    name: node.displayName || node.name || node.id,
+    enabled: node.enabled !== false,
+    connection: { ...connection, message: node.connection?.message || "" },
+    agentBuild: normalizeAgentArtifactVersion(node.connection?.agentArtifactVersion || node.agentIdentity?.agentArtifactVersion || ""),
+    desktopBuild: readDesktopBundledAgentArtifactVersion(),
+    resources: facts.resources || null,
+    servers: facts.servers || null,
+    containers: facts.containers || null,
+    dockerState: facts.dockerState || "not-read",
+    readErrors: facts.readErrors || {},
+  }, { now, stabilizer });
+  // When each problem was first seen while AnxHost was open.
+  const starts = incidentStarts.get(key) || new Map();
+  const open = new Set(health.issues.map((issue) => issue.code));
+  for (const code of [...starts.keys()]) if (!open.has(code)) starts.delete(code);
+  health.issues.forEach((issue) => {
+    if (!starts.has(issue.code)) starts.set(issue.code, new Date(now).toISOString());
+    issue.since = starts.get(issue.code);
+  });
+  incidentStarts.set(key, starts);
+  return health;
+}
+
+function forgetRemovedComputers(nodes) {
+  const current = new Set(nodes.map(factsKey));
+  for (const store of [lastFacts, incidentStarts]) {
+    for (const key of [...store.keys()]) if (!current.has(key)) store.delete(key);
+  }
+}
+
 async function collectNodeInventory(config) {
   // Sequential inside the node task so the fleet-wide fan-out stays at the
   // shared concurrency bound (each node holds one request slot at a time).
@@ -141,7 +240,7 @@ async function collectNodeInventory(config) {
     } catch (error) {
       jobs = { available: false, code: error?.code || "JOB_QUERY_FAILED", message: error?.message || "Job records are unavailable for this node." };
     }
-    return { available: true, ...instances, jobs };
+    return { available: true, ...instances, jobs, list: Array.isArray(instancesResponse?.instances) ? instancesResponse.instances : [] };
   } catch (error) {
     return unavailableInventory(
       error?.code || "INSTANCE_QUERY_FAILED",
@@ -182,7 +281,7 @@ function buildFleetEntry(node, inventory) {
   };
 }
 
-async function buildAgentFleetEntry(node) {
+async function buildAgentFleetEntry(node, check = null) {
   const status = normalizeConnectionStatus(node);
   const canQueryLive = node.enabled !== false
     && node.manualDisconnect !== true
@@ -202,7 +301,9 @@ async function buildAgentFleetEntry(node) {
     // request config must go through nodeService's resolver; an unlock or
     // lookup failure degrades this node's inventory instead of the whole fleet.
     try {
-      inventory = await collectNodeInventory(getNodeAgentConfig(node.id));
+      const config = getNodeAgentConfig(node.id);
+      inventory = await collectNodeInventory(config);
+      await readComputerFacts(node, config, inventory, check);
     } catch (error) {
       inventory = unavailableInventory(
         error?.code || "NODE_CONFIG_UNAVAILABLE",
@@ -283,12 +384,27 @@ function buildFleetTotals(entries) {
 // state and the roll-up reports it honestly. Phase 2 aggregates registry
 // connection state plus best-effort live instance/job counts for Agent nodes
 // the desktop can currently reach. Every fan-out respects the shared bound.
-async function getFleetSummary(options = {}) {
+//
+// Build 220-B: the same pass reads each reachable computer's resources and
+// Docker, and `health` describes the fleet from them. Callers that ask while a
+// pass is running share it, so opening a page never doubles the requests.
+let summaryInFlight = null;
+
+function getFleetSummary(options = {}) {
+  if (options.concurrencyLimit) return readFleetSummary(options);
+  if (!summaryInFlight) {
+    summaryInFlight = readFleetSummary(options).finally(() => { summaryInFlight = null; });
+  }
+  return summaryInFlight;
+}
+
+async function readFleetSummary(options = {}) {
   const limit = Number(options.concurrencyLimit) || FLEET_CONCURRENCY_LIMIT;
   const agentNodes = getAllNodesSync().filter((node) => node.kind === "agent");
+  const checks = new Map();
   await runWithConcurrency(agentNodes.map((node) => async () => {
     try {
-      await checkNodeHealth(node.id, { timeoutMs: FLEET_QUERY_TIMEOUT_MS });
+      checks.set(node.id, await checkNodeHealth(node.id, { timeoutMs: FLEET_QUERY_TIMEOUT_MS }));
     } catch {
       // checkNodeHealth resolves agent failures into recorded states; reaching
       // here means the probe itself failed, so the roll-up falls back to the
@@ -298,13 +414,19 @@ async function getFleetSummary(options = {}) {
   const entries = await runWithConcurrency(getAllNodesSync().map((node) => async () => {
     return node.kind === "application-host"
       ? buildApplicationHostFleetEntry(node)
-      : buildAgentFleetEntry(node);
+      : buildAgentFleetEntry(node, checks.get(node.id));
   }), limit);
+  // The registry as it is now: a computer removed, or moved to another address,
+  // while the others were being read is described by what it is now.
+  const nodes = getAllNodesSync().filter((node) => node.kind === "agent");
+  forgetRemovedComputers(nodes);
+  const computers = nodes.map((node) => describeNodeHealth(node));
   return {
     checkedAt: new Date().toISOString(),
     concurrencyLimit: FLEET_CONCURRENCY_LIMIT,
     nodes: entries,
     totals: buildFleetTotals(entries),
+    health: { ...fleetHealth.describeFleet(computers), computers },
   };
 }
 
@@ -428,6 +550,7 @@ module.exports = {
   FLEET_BATCH_MAX_TARGETS,
   FLEET_CONCURRENCY_LIMIT,
   getFleetSummary,
+  resetFleetHealth,
   runFleetBatchAction,
   runWithConcurrency,
 };

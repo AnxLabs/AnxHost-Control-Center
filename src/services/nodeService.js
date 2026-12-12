@@ -1512,6 +1512,9 @@ async function checkNodeHealth(nodeId, options = {}) {
         latencyMs: updated.connection?.latencyMs ?? null,
         node: publicNode(updated),
         health,
+        // The stats this check already read, so the fleet view (Build 220-B)
+        // doesn't have to ask for them again.
+        stats: authenticatedProbe && !authenticatedProbe.partialFailure ? authenticatedProbe : null,
         checkedAt: updated.lastHealthCheckedAt,
       };
     } catch (error) {

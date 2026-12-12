@@ -287,6 +287,26 @@
     }];
   }
 
+  // Problems the items above can't see: servers of a computer that isn't the
+  // selected one (this window only lists the selected computer's), and
+  // containers. Offline computers, memory, CPU and disk already have an item.
+  function fleetItems(computers) {
+    const found = safe(() => fleetState.health.computers, []) || [];
+    return found.flatMap((entry) => {
+      const computer = computers.find((item) => item.id === entry.nodeId);
+      if (!computer || !entry.answered) return [];
+      return entry.issues
+        .filter((issue) => (issue.code === "SERVERS_FAILED" ? !computer.selected : /^CONTAINERS_/.test(issue.code)))
+        .map((issue) => ({
+          id: `fleet:${issue.code}:${computer.id}`,
+          severity: issue.severity,
+          title: `${computer.name}: ${issue.title}`,
+          detail: issue.detail,
+          action: { label: "Open computer", kind: "computer", target: computer.id },
+        }));
+    });
+  }
+
   // Server counts across every listed computer, or null when the fleet
   // summary does not cover them all (the application host is never in it, and
   // a computer that is not connected has no inventory), so the tile falls back
@@ -318,7 +338,7 @@
       servers,
       now,
       explainFailure: root.AnxServerFailures ? root.AnxServerFailures.explainServerFailure : null,
-      extra: nextStepItem(),
+      extra: [...fleetItems(computers), ...nextStepItem()],
     });
     const reportedPlayers = servers.filter((server) => server.running && server.players !== null);
     const overview = Model.buildOverview({

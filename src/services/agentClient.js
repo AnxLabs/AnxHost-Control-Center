@@ -1904,7 +1904,8 @@ async function getDockerCapabilities(configOverride = null) {
 // older than Build 215 ignores the parameter and includes them.
 async function getDockerContainers(configOverride = null, options = {}) {
   const route = options.stats === false ? "/api/v1/docker/containers?stats=0" : "/api/v1/docker/containers";
-  return requestJson(route, { config: configOverride, timeoutMs: DOCKER_REQUEST_TIMEOUT_MS });
+  const { stats, ...requestOptions } = options;
+  return requestJson(route, { timeoutMs: DOCKER_REQUEST_TIMEOUT_MS, ...requestOptions, config: configOverride });
 }
 
 // V2-A browser surface (A2.6): mint the one-time bootstrap code the operator

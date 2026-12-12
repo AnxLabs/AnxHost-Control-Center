@@ -83,6 +83,8 @@
     "anxhost-home:ui-qa": "node scripts/anxhost-home-ui-qa.js",
     "anxhost-servers:ui-qa": "node scripts/anxhost-servers-ui-qa.js",
     "anxhost-add-server:ui-qa": "node scripts/anxhost-add-server-ui-qa.js",
+    "fleet-health:smoke": "node scripts/fleet-health-smoke.js",
+    "build220:ui-qa": "node scripts/build220-ui-qa.js",
     "anxhost-computers:ui-qa": "node scripts/anxhost-computers-ui-qa.js",
     "anxhost-docker:ui-qa": "node scripts/anxhost-docker-ui-qa.js",
     "anxhost-network:ui-qa": "node scripts/anxhost-network-ui-qa.js",

@@ -87,14 +87,15 @@ async function setViewport(app, page, width, height) {
 
 // Options: { prefix, stopAtGate, agentOptions } — stopAtGate leaves the local
 // setup gate open; agentOptions go to startServiceManagedAgent (for example
-// extraInstanceConfigs with a disposable stand-in server).
-async function launchRealApp({ prefix = "anx-216-a1-", stopAtGate = false, agentOptions = {} } = {}) {
+// extraInstanceConfigs with a disposable stand-in server); extraNodes adds
+// computers besides "QA Computer": [{ id, name, url, token }].
+async function launchRealApp({ prefix = "anx-216-a1-", stopAtGate = false, agentOptions = {}, extraNodes = [] } = {}) {
   const agent = await startServiceManagedAgent({ initial: "running", ...agentOptions });
   const qa = createIsolatedQaEnv(`${prefix}config-`);
   const write = (name, value) => fs.writeFileSync(path.join(qa.configDir, name), `${JSON.stringify(value, null, 2)}\n`);
   write("agent.json", { backendMode: "agent", agentUrl: "http://127.0.0.1:9", agentToken: "legacy-token-must-not-be-used" });
-  write("nodes.json", { schemaVersion: 2, selectedNodeId: "qa", nodes: [{ id: "qa", kind: "agent", name: "QA Computer", displayName: "QA Computer", baseUrl: agent.url, agentUrl: agent.url, enabled: true }] });
-  write("node-agent-credentials.json", { schemaVersion: 1, nodes: { qa: { agentToken: agent.token } } });
+  write("nodes.json", { schemaVersion: 2, selectedNodeId: "qa", nodes: [{ id: "qa", kind: "agent", name: "QA Computer", displayName: "QA Computer", baseUrl: agent.url, agentUrl: agent.url, enabled: true }, ...extraNodes.map(({ id, name, url }) => ({ id, kind: "agent", name, displayName: name, baseUrl: url, agentUrl: url, enabled: true }))] });
+  write("node-agent-credentials.json", { schemaVersion: 1, nodes: { qa: { agentToken: agent.token }, ...Object.fromEntries(extraNodes.map(({ id, token }) => [id, { agentToken: token }])) } });
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), `${prefix}profile-`));
   const env = { ...process.env, ...qa.env, ANXOS_QA_MODE: "1" };
   delete env.ELECTRON_RUN_AS_NODE;

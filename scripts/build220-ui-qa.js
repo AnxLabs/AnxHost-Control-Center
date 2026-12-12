@@ -1,0 +1,160 @@
+#!/usr/bin/env node
+"use strict";
+
+// Build 220 (Operation Fleet) in the REAL Electron app, with the real test
+// Agent of scripts/test-helpers/anxhost-real-app.js ("QA Computer") and HTTP
+// stand-ins for computers in states a test PC can't be put in.
+//   H1 Fleet health: every computer is listed with its own state and figures;
+//      a full disk, a failed server, a pending restart and an older Agent are
+//      named; what isn't reported says so
+//   H2 a computer that stops answering keeps its last figures, marked as last
+//      known, and comes back by itself
+//   H3 a background check doesn't rebuild rows whose content is the same
+//   H4 Home names a failed server on a computer that isn't selected
+//   H5 the panel fits at 1280 and 760 px; no text is cut off
+// Set BUILD220_QA_SHOTS=<dir> to keep screenshots.
+// Usage: node scripts/build220-ui-qa.js
+
+const fs = require("fs");
+const path = require("path");
+const { evaluateMain, launchRealApp, waitFor } = require("./test-helpers/anxhost-real-app");
+const { GB, defaultStats, startFakeFleetAgent } = require("./test-helpers/fake-fleet-agent");
+const { signInQaOwner } = require("./test-helpers/qa-owner");
+
+const shotsDir = process.env.BUILD220_QA_SHOTS || "";
+const failures = [];
+let passed = 0;
+function check(id, ok, label) {
+  if (ok) passed += 1;
+  else failures.push(`${id} ${label}`);
+  console.log(`${ok ? "PASS" : "FAIL"} ${id} ${label}`);
+}
+
+async function shot(page, name) {
+  if (!shotsDir) return;
+  fs.mkdirSync(shotsDir, { recursive: true });
+  await page.screenshot({ path: path.join(shotsDir, `${name}.png`) });
+}
+
+const readRow = (page, nodeId) => page.evaluate((id) => {
+  const row = document.querySelector(`[data-fleet-node-id="${id}"]`);
+  if (!row) return null;
+  const facts = Object.fromEntries([...row.querySelectorAll("dl > div")].map((cell) => [cell.querySelector("dt").textContent, { value: cell.querySelector("dd").textContent, note: cell.querySelector("small")?.textContent || "" }]));
+  return {
+    name: row.querySelector("h3").textContent,
+    state: row.dataset.fleetState,
+    badge: row.querySelector(".fleet-health__state").textContent,
+    headline: row.querySelector(".fleet-health__headline").textContent,
+    lastKnown: row.querySelector(".fleet-health__last-known")?.textContent || "",
+    facts,
+    items: [...row.querySelectorAll("[data-fleet-item]")].map((item) => `${item.dataset.fleetItem}: ${item.innerText.replace(/\n+/g, " | ")}`),
+  };
+}, nodeId);
+
+async function checkNow(page) {
+  await page.waitForFunction(() => !document.querySelector('[data-fleet-action="refresh"]').disabled, null, { timeout: 30000 });
+  const before = await page.evaluate(() => fleetState?.checkedAt || "");
+  await page.click('[data-fleet-action="refresh"]');
+  await page.waitForFunction((previous) => (fleetState?.checkedAt || "") > previous, before, { timeout: 30000 });
+}
+
+async function main() {
+  const attic = await startFakeFleetAgent({
+    deviceId: "attic",
+    build: "2.0-build218",
+    stats: { ...defaultStats(), disk: { mount: "/", total: 100 * GB, free: 3 * GB, percent: 97 }, rebootRequired: { supported: true, required: true, packages: ["linux-image-amd64"] } },
+    instances: [{ id: "valheim", displayName: "Valheim", state: "Failed", processState: "Failed", healthState: "crashed", processRunning: false, failureReason: "PROCESS_EXITED" }],
+    docker: { installed: true, daemonRunning: true, containers: [{ id: "aaaaaaaaaaaa", name: "web", state: "running", status: "Up 2 hours (healthy)" }, { id: "bbbbbbbbbbbb", name: "old", state: "exited", status: "Exited (0) 2 days ago" }] },
+  });
+  const rented = await startFakeFleetAgent({ deviceId: "rented", build: null, stats: { ...defaultStats(), rebootRequired: undefined }, instances: [{ id: "mc", displayName: "Survival", state: "Running", processState: "Running", healthState: "healthy", processRunning: true }] });
+  const qa = await launchRealApp({ prefix: "anx-220-", extraNodes: [{ id: "attic", name: "Attic PC", url: attic.url, token: attic.token }, { id: "rented", name: "Rented server", url: rented.url, token: rented.token }] });
+  const { page, app } = qa;
+  try {
+    await qa.setViewport(1280, 800);
+    await signInQaOwner(page);
+    await page.evaluate(() => window.showPage("nodes"));
+    await waitFor(page, () => ["qa", "attic", "rented"].every((id) => document.querySelector(`[data-fleet-node-id="${id}"]`)), null, "the fleet rows");
+    await checkNow(page);
+
+    // ---------------------------------------------------------------- H1
+    const atticRow = await readRow(page, "attic");
+    const rentedRow = await readRow(page, "rented");
+    const qaRow = await readRow(page, "qa");
+    console.log(JSON.stringify(atticRow, null, 1));
+    check("H1", atticRow.name === "Attic PC" && atticRow.state === "critical" && atticRow.badge === "Problem" && /^The disk is almost full, and 1 other problem\.$/.test(atticRow.headline), `the computer with a full disk says so (${atticRow.headline})`);
+    check("H1", /^97% · 3\.0 GB free$/.test(atticRow.facts.Storage.value) && atticRow.facts["Game servers"].value === "0 of 1 running" && atticRow.facts.Docker.value === "1 of 2 containers running" && atticRow.facts.Agent.value === "Build 218", "its storage, servers, containers and Agent build are its own");
+    check("H1", ["DISK_PRESSURE", "SERVERS_FAILED", "REBOOT_REQUIRED", "AGENT_UPDATE"].every((code) => atticRow.items.some((item) => item.startsWith(`${code}:`))) && atticRow.items.length === 4, `problems and things to plan are listed once each (${atticRow.items.length})`);
+    check("H1", rentedRow.state === "healthy" && rentedRow.items.length === 0 && rentedRow.facts.Agent.value === "Not reported" && rentedRow.facts.Docker.value === "Not installed" && rentedRow.facts["Game servers"].value === "1 of 1 running", `an older Agent that reports less is healthy and says what it doesn't report (${rentedRow.headline})`);
+    check("H1", qaRow && qaRow.state !== "offline" && /%/.test(qaRow.facts.Storage.value), `the real test Agent is read too (${qaRow?.facts.Storage.value}, ${qaRow?.facts.Docker.value})`);
+    const header = await page.evaluate(() => ({ pill: document.querySelector("[data-fleet-status]").textContent, message: document.querySelector("[data-fleet-message]").textContent }));
+    check("H1", header.pill === "Problem" && /^4 computers: 1 offline, 1 with a problem\. Checked /.test(header.message), `the heading sums it up (${header.pill}: ${header.message})`);
+    await page.evaluate(() => document.querySelector("[data-fleet-panel]").scrollIntoView());
+    await shot(page, "h1-fleet-1280");
+
+    // ---------------------------------------------------------------- H3
+    await page.evaluate(() => { window.__row = document.querySelector('[data-fleet-node-id="rented"]'); });
+    await checkNow(page);
+    const kept = await page.evaluate(() => window.__row === document.querySelector('[data-fleet-node-id="rented"]'));
+    check("H3", kept, "a check that changes nothing keeps the row as it is");
+
+    // ---------------------------------------------------------------- H4
+    await page.evaluate(() => window.showPage("dashboard"));
+    await waitFor(page, () => /Attic PC: Valheim has failed/.test(document.querySelector('[data-page="dashboard"]')?.innerText || ""), null, "the failed server on Home");
+    const home = await page.evaluate(() => (document.querySelector('[data-page="dashboard"]').innerText.match(/Valheim has failed/g) || []).length);
+    check("H4", home === 1, `Home names the failed server on the other computer once (${home})`);
+    await page.evaluate(() => window.showPage("nodes"));
+
+    // ---------------------------------------------------------------- H2
+    await rented.stop();
+    let offlineRow = null;
+    for (let attempt = 0; attempt < 12; attempt += 1) {
+      await checkNow(page);
+      offlineRow = await readRow(page, "rented");
+      if (offlineRow.state === "offline") break;
+      await page.waitForTimeout(4000);
+    }
+    console.log(JSON.stringify(offlineRow, null, 1));
+    check("H2", offlineRow.state === "offline" && /^Not answering\. Last contact /.test(offlineRow.headline) && /may have changed/.test(offlineRow.lastKnown), `a computer that stops answering is offline (${offlineRow.headline})`);
+    check("H2", offlineRow.facts["Game servers"].value === "1 of 1 running" && /^Last known, /.test(offlineRow.facts["Game servers"].note) && /^Last known, /.test(offlineRow.facts.Storage.note), "its last figures stay, each marked as last known");
+    check("H2", (await readRow(page, "attic")).facts.Storage.note === "", "the other computers' figures aren't marked");
+    await shot(page, "h2-offline");
+    await rented.start();
+    await checkNow(page);
+    const back = await readRow(page, "rented");
+    check("H2", back.state === "healthy" && back.lastKnown === "" && back.facts.Storage.note === "", `it recovers by itself (${back.badge})`);
+
+    // ---------------------------------------------------------------- H5
+    for (const width of [1280, 760]) {
+      await qa.setViewport(width, 800);
+      await page.waitForTimeout(300);
+      const layout = await page.evaluate(() => {
+        const panel = document.querySelector("[data-fleet-panel]");
+        const box = panel.getBoundingClientRect();
+        const cut = [...panel.querySelectorAll("h3, dt, dd, small, p, li strong, li span, button")].filter((item) => {
+          const own = item.getBoundingClientRect();
+          return own.width > 0 && (own.right > box.right + 1 || item.scrollWidth > item.clientWidth + 1 && getComputedStyle(item).overflow !== "visible");
+        });
+        return { cut: cut.map((item) => item.textContent.slice(0, 40)), fits: box.right <= window.innerWidth + 1 };
+      });
+      check("H5", layout.fits && layout.cut.length === 0, `at ${width} px nothing is cut off (${layout.cut.join(", ") || "none"})`);
+      await page.evaluate(() => document.querySelector("[data-fleet-panel]").scrollIntoView());
+      await shot(page, `h5-${width}`);
+    }
+
+    const errors = qa.rendererErrors.filter((message) => !/ResizeObserver/.test(message));
+    check("--", errors.length === 0, `no renderer errors (${errors.slice(0, 2).join("; ") || "none"})`);
+    void app;
+    void evaluateMain;
+  } finally {
+    await qa.close();
+    await attic.stop().catch(() => {});
+    await rented.stop().catch(() => {});
+  }
+  console.log(failures.length ? `build220-ui-qa FAILED: ${failures.length} failed, ${passed} passed\n  ${failures.join("\n  ")}` : `build220-ui-qa passed (${passed} checks)`);
+  process.exitCode = failures.length ? 1 : 0;
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

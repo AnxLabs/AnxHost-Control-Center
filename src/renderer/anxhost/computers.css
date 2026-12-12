@@ -137,3 +137,129 @@
 :root[data-shell="ahx"] .node-modal-checklist strong {
   color: var(--ahx-text-primary);
 }
+
+/* ---------------------------------------------------------------- Fleet health (Build 220-B) */
+:root[data-shell="ahx"] .fleet-health-list {
+  display: grid;
+  gap: var(--ahx-space-3);
+}
+
+:root[data-shell="ahx"] .fleet-health {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--ahx-space-3);
+  min-width: 0;
+  padding: var(--ahx-space-4);
+  border-color: var(--ahx-border-subtle);
+  border-radius: var(--ahx-radius-lg);
+  background: var(--ahx-surface-2);
+}
+
+:root[data-shell="ahx"] .fleet-health[data-fleet-state="critical"],
+:root[data-shell="ahx"] .fleet-health[data-fleet-state="offline"] {
+  border-color: var(--ahx-danger);
+}
+
+:root[data-shell="ahx"] .fleet-health[data-fleet-state="attention"] {
+  border-color: var(--ahx-warning);
+}
+
+:root[data-shell="ahx"] .fleet-health__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ahx-space-2);
+}
+
+:root[data-shell="ahx"] .fleet-health__name {
+  min-width: 0;
+}
+
+:root[data-shell="ahx"] .fleet-health__name h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--ahx-text-primary);
+  font-size: var(--ahx-text-lg);
+  font-weight: var(--ahx-weight-semibold);
+}
+
+:root[data-shell="ahx"] .fleet-health__name small,
+:root[data-shell="ahx"] .fleet-health__facts small {
+  color: var(--ahx-text-muted);
+  font-size: var(--ahx-text-xs);
+}
+
+:root[data-shell="ahx"] .fleet-health__headline,
+:root[data-shell="ahx"] .fleet-health__last-known {
+  margin: 0;
+  color: var(--ahx-text-secondary);
+  font-size: var(--ahx-text-sm);
+}
+
+:root[data-shell="ahx"] .fleet-health__facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr));
+  gap: var(--ahx-space-3);
+  margin: 0;
+}
+
+:root[data-shell="ahx"] .fleet-health__facts div {
+  min-width: 0;
+}
+
+:root[data-shell="ahx"] .fleet-health__facts dt {
+  color: var(--ahx-text-muted);
+  font-size: var(--ahx-text-xs);
+}
+
+:root[data-shell="ahx"] .fleet-health__facts dd {
+  margin: var(--ahx-space-0-5) 0 0;
+  overflow-wrap: anywhere;
+  color: var(--ahx-text-primary);
+  font-size: var(--ahx-text-sm);
+}
+
+:root[data-shell="ahx"] .fleet-health__facts [data-stale="true"] dd {
+  color: var(--ahx-text-secondary);
+}
+
+:root[data-shell="ahx"] .fleet-health__list h4 {
+  margin: 0 0 var(--ahx-space-1);
+  color: var(--ahx-text-secondary);
+  font-size: var(--ahx-text-xs);
+  font-weight: var(--ahx-weight-semibold);
+}
+
+:root[data-shell="ahx"] .fleet-health__list ul {
+  display: grid;
+  gap: var(--ahx-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+:root[data-shell="ahx"] .fleet-health__list li {
+  display: grid;
+  gap: var(--ahx-space-0-5);
+  padding: var(--ahx-space-2) var(--ahx-space-3);
+  border-left: 3px solid var(--ahx-info);
+  border-radius: var(--ahx-radius-sm);
+  background: var(--ahx-surface-1);
+  color: var(--ahx-text-secondary);
+  font-size: var(--ahx-text-sm);
+}
+
+:root[data-shell="ahx"] .fleet-health__list li[data-severity="warning"] {
+  border-left-color: var(--ahx-warning);
+}
+
+:root[data-shell="ahx"] .fleet-health__list li[data-severity="critical"] {
+  border-left-color: var(--ahx-danger);
+}
+
+:root[data-shell="ahx"] .fleet-health__list strong {
+  color: var(--ahx-text-primary);
+  font-weight: var(--ahx-weight-semibold);
+}
