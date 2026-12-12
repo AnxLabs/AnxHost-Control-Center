@@ -7593,9 +7593,22 @@ function startAgentControlPolling() {
 // Setup could not set the AnxHost Helper up or start it again (the
 // administrator prompt may be declined, and an update from Build 211 or earlier
 // removes its startup task first). Without it, servers on this PC are down.
+let helperRestoreOffer = null;
+
 function notifyHelperRestoreNeeded(localStatus) {
-  if (!localStatus?.helperRestore?.needed) return;
+  if (!localStatus?.helperRestore) return;
+  if (!localStatus.helperRestore.needed) {
+    closeHelperRestoreOffer();
+    return;
+  }
   const stopped = localStatus.helperRestore.reason === "stopped";
+  // Home shows the offer too (src/renderer/homeDashboard.js): in Activity alone
+  // it sat below every older pinned alert.
+  // Said once, not again with every status reply.
+  const reason = stopped ? "stopped" : "missing";
+  if (helperRestoreOffer?.reason === reason) return;
+  helperRestoreOffer = { reason };
+  window.AnxHomeDashboard?.renderHome();
   createNotification({
     category: "Agent",
     severity: "warning",
@@ -7605,7 +7618,31 @@ function notifyHelperRestoreNeeded(localStatus) {
       : "Setup could not set the AnxHost Helper up again, so servers on this PC will not start after a restart until it is restored. Windows will ask for administrator approval.",
     dedupKey: "agent:helper-restore",
     actions: ["restoreHelper"],
+    resolved: false,
   });
+}
+
+// Once the Helper runs again, nothing may go on saying that it doesn't.
+function closeHelperRestoreOffer() {
+  const hadOffer = helperRestoreOffer !== null;
+  helperRestoreOffer = null;
+  loadNotificationHistory();
+  const open = notificationState.items.filter((item) => item.dedupKey === "agent:helper-restore" && item.actions.includes("restoreHelper"));
+  open.forEach((item) => {
+    item.title = "AnxHost Helper restored";
+    item.message = "The AnxHost Helper is set up and running again.";
+    item.severity = "success";
+    item.resolved = true;
+    item.read = true;
+    item.actions = [];
+    // A later failure is a new entry, not another occurrence of this one.
+    item.dedupKey = `agent:helper-restored:${item.id}`;
+  });
+  if (open.length) {
+    persistNotificationHistory();
+    renderNotificationCenter();
+  }
+  if (hadOffer) window.AnxHomeDashboard?.renderHome();
 }
 
 // Asked once per launch, when the owner is signed in: the offer must not wait
@@ -7622,14 +7659,20 @@ async function checkHelperRestoreOnce() {
   }
 }
 
+let helperRestoreInFlight = false;
 async function restoreHelperFromNotification() {
   const api = getDesktopApiState().api?.agentControl;
-  if (!api?.restoreHelper) return;
+  if (!api?.restoreHelper || helperRestoreInFlight) return;
+  helperRestoreInFlight = true;
+  showToast("Starting the AnxHost Helper. Windows may ask for approval.", "info");
   try {
     await api.restoreHelper();
+    closeHelperRestoreOffer();
     showToast("The AnxHost Helper is running and will start when you sign in.", "success");
   } catch (error) {
     showToast(normalizeIpcErrorMessage(error, "The AnxHost Helper could not be restored."), getAgentErrorCode(error) === "HELPER_RESTORE_DECLINED" ? "warning" : "error");
+  } finally {
+    helperRestoreInFlight = false;
   }
   await refreshAgentControl({ includeConfig: true });
 }
@@ -11894,7 +11937,7 @@ function openShareServerModal(instance = findInstance(), options) {
   closeButton.textContent = "×";
 
   const header = document.createElement("div");
-  header.className = "app-modal__header";
+  header.className = "app-modal__header app-modal__header--stacked";
   header.append(
     createTextElement("p", "Share Server", "app-modal__eyebrow"),
     Object.assign(createTextElement("h2", instance.displayName || instance.id || "Server"), { id: "share-server-title" }),
@@ -28241,7 +28284,8 @@ function getToastNotificationTitle(message, severity) {
 function createNotification(input = {}) {
   loadNotificationHistory();
   if (getCurrentSettings()["notifications.persistHistory"] === false) return null;
-  const now = Date.now();
+  // When it happened, for a saved event read later (mergeOperationalNotificationEvents).
+  const now = Number(input.at) || Date.now();
   const severity = normalizeNotificationSeverity(input.severity);
   const category = normalizeNotificationCategory(input.category || inferNotificationCategoryFromText(`${input.title || ""} ${input.message || ""}`));
   const title = sanitizeNotificationText(input.title || notificationSeverityLabel(severity), 120);
@@ -28806,6 +28850,10 @@ const OPERATIONAL_NOTIFICATION_CATEGORY_MAP = Object.freeze({
   endpoint: "Nodes",
   backup: "Backups",
 });
+// Events already shown once. Without this list, an event that expired here or
+// was cleared came back at the next launch, as if it had just happened.
+const OPERATIONAL_NOTIFICATION_SEEN_KEY = "anxos.notifications.operational-seen.v1";
+const OPERATIONAL_NOTIFICATION_SEEN_LIMIT = 400;
 let operationalNotificationSyncInFlight = false;
 let operationalNotificationSyncError = null;
 let operationalNotificationRefreshTaskRegistered = false;
@@ -28839,15 +28887,46 @@ function stripRecoveredSuffix(message) {
   return text;
 }
 
+function readSeenOperationalEvents() {
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(OPERATIONAL_NOTIFICATION_SEEN_KEY) || "[]");
+    return Array.isArray(parsed) ? parsed.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveSeenOperationalEvents(ids) {
+  try {
+    window.localStorage.setItem(OPERATIONAL_NOTIFICATION_SEEN_KEY, JSON.stringify(ids.slice(-OPERATIONAL_NOTIFICATION_SEEN_LIMIT)));
+  } catch {
+    // Without storage the history isn't kept either, so nothing can come back.
+  }
+}
+
 function mergeOperationalNotificationEvents(events = []) {
   loadNotificationHistory();
+  // The history isn't kept, so no event may be marked as shown.
+  if (getCurrentSettings()["notifications.persistHistory"] === false) return false;
   const list = Array.isArray(events) ? events : [];
+  const seen = new Set(readSeenOperationalEvents());
+  const seenBefore = seen.size;
   let changed = false;
   list.forEach((event) => {
     const eventId = String(event?.id || "").trim();
     if (!eventId) return;
     const dedupKey = `${OPERATIONAL_NOTIFICATION_DEDUP_PREFIX}${eventId}`;
     const existing = notificationState.items.find((item) => item.dedupKey === dedupKey);
+    const wasSeen = seen.has(eventId);
+    seen.add(eventId);
+    const at = Date.parse(event.at || "") || 0;
+    // Older builds saved the time of the sync instead of the event's own.
+    if (existing && at && existing.createdAt !== at) {
+      existing.createdAt = at;
+      existing.firstSeen = at;
+      existing.lastSeen = at;
+      changed = true;
+    }
     if (event?.resolvedAt) {
       // Recovery is annotation, not a new record: when the incident's mirrored
       // notification is gone there is nothing to annotate, so the event is
@@ -28867,9 +28946,10 @@ function mergeOperationalNotificationEvents(events = []) {
       }
       return;
     }
-    if (existing) return;
+    if (existing || wasSeen) return;
     const severity = normalizeNotificationSeverity(event.severity);
     createNotification({
+      at,
       severity,
       category: mapOperationalNotificationCategory(event.category),
       title: event.title || "Operational event",
@@ -28886,9 +28966,14 @@ function mergeOperationalNotificationEvents(events = []) {
     changed = true;
   });
   if (changed) {
+    // Put back in order, because a repaired time can move an entry.
+    notificationState.items = notificationState.items
+      .filter((item) => !isNotificationExpired(item))
+      .sort((a, b) => (b.pinned === true) - (a.pinned === true) || (b.lastSeen || 0) - (a.lastSeen || 0));
     persistNotificationHistory();
     renderNotificationCenter();
   }
+  if (seen.size !== seenBefore) saveSeenOperationalEvents([...seen]);
   return changed;
 }
 
@@ -42154,7 +42239,7 @@ function openNodeRoutesModal(nodeId) {
   closeButton.setAttribute("aria-label", "Close node routes");
   closeButton.textContent = "×";
   const header = document.createElement("div");
-  header.className = "app-modal__header";
+  header.className = "app-modal__header app-modal__header--stacked";
   header.append(
     createTextElement("p", "Node connectivity", "app-modal__eyebrow"),
     Object.assign(createTextElement("h2", `${node.displayName || node.id} routes`), { id: "node-routes-title" }),
@@ -42639,7 +42724,8 @@ function formatFleetJobs(entry) {
   const parts = Object.entries(entry.jobs.byState || {})
     .sort(([left], [right]) => left.localeCompare(right))
     .map(([state, count]) => `${count} ${state}`);
-  const suffix = entry.jobs.total > entry.jobs.sampled ? ` of ${entry.jobs.total}` : "";
+  // Only the newest jobs are read. "100 succeeded of 278" read as 178 failures.
+  const suffix = entry.jobs.total > entry.jobs.sampled ? ` (newest ${entry.jobs.sampled} of ${entry.jobs.total})` : "";
   return parts.length ? `Recent jobs: ${parts.join(", ")}${suffix}.` : "No recent jobs.";
 }
 
@@ -48037,6 +48123,9 @@ function applySettingsPermissions() {
     input.toggleAttribute("data-settings-permission-denied", !authorized);
     input.disabled = !authorized || input.dataset.settingsInitiallyDisabled === "true";
   });
+  // Being allowed to see it doesn't make it a development build: this panel is
+  // only for those, and the loop above just showed it to every owner.
+  renderRoutingDiagnostics();
   if (!categoryHasAuthorizedSettingsSection(activeSettingsCategory)) {
     activeSettingsCategory = "general";
     try { window.sessionStorage.setItem("anxos-settings-category", activeSettingsCategory); } catch {}
@@ -48809,7 +48898,7 @@ async function loadRuntimeInfo() {
 }
 
 function renderRoutingDiagnostics() {
-  const visible = Boolean(runtimeInfoState?.developmentMode && runtimeInfoState?.trustedDevelopmentMode && runtimeInfoState?.isPackaged === false);
+  const visible = Boolean(runtimeInfoState?.developmentMode && runtimeInfoState?.trustedDevelopmentMode && runtimeInfoState?.isPackaged === false && canUseSettingsCapability("canViewDiagnostics"));
   if (routingDiagnostics) routingDiagnostics.hidden = !visible;
   if (!visible) return;
   const node = getSelectedNode();

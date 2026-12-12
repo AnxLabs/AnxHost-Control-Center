@@ -200,7 +200,7 @@
 
   function renderLibrary() {
     const library = state.library || { builtin: [], blueprints: [], unavailable: [] };
-    const intro = el("p", "blueprints-intro", "A Blueprint describes servers and services to set up together: which Marketplace templates, their ports, memory, order and backups. Deploying one shows you exactly what will happen on the computer you choose before anything is installed. Blueprints never carry passwords, keys or files.");
+    const intro = el("p", "blueprints-intro", "A Blueprint describes servers and services to set up together: which Marketplace templates, their ports, memory, order and backups. Deploying one shows you exactly what will happen on each computer you choose before anything is installed. Blueprints never carry passwords, keys or files.");
     content.append(intro);
 
     const mine = el("section", "blueprints-section");

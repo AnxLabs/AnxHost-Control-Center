@@ -39,7 +39,7 @@
       ["Storage", resources ? percent(resources.diskPercent, Number.isFinite(resources.diskFree) ? `${size(resources.diskFree)} free` : "") : missing, resources],
       ["Game servers", servers ? `${servers.running} of ${servers.total} running` : missing, servers],
       ["Docker", containers ? `${containers.running} of ${counted(containers.total, "container")} running` : computer.answered ? DOCKER_TEXT[computer.dockerState] || NOT_REPORTED : "Unknown", containers],
-      ["Recent jobs", computer.answered ? jobsText : "Unknown", null],
+      ["Recent jobs", computer.answered ? String(jobsText || NOT_REPORTED).replace(/^Recent jobs: /, "").replace(/\.$/, "") : "Unknown", null],
       ["Agent", computer.agentBuildLabel, null],
       ["Last contact", computer.lastContactAge || "Never", null],
     ];

@@ -482,6 +482,9 @@ check("S5", "a recovered incident is annotated once and re-syncs do not rewrite 
     NOTIFICATION_SEVERITIES: ["info", "success", "warning", "error", "critical"],
     OPERATIONAL_NOTIFICATION_DEDUP_PREFIX: "op:",
     OPERATIONAL_NOTIFICATION_CATEGORY_MAP: { agent: "Agent" },
+    OPERATIONAL_NOTIFICATION_SEEN_KEY: "seen",
+    OPERATIONAL_NOTIFICATION_SEEN_LIMIT: 400,
+    window: { localStorage: { store: {}, getItem(key) { return this.store[key] ?? null; }, setItem(key, value) { this.store[key] = value; } } },
     notificationState: { items: [] },
     persisted: 0,
   };
@@ -492,9 +495,11 @@ check("S5", "a recovered incident is annotated once and re-syncs do not rewrite 
     function renderNotificationCenter() {}
     function getFriendlyOperationText(value) { return String(value || ""); }
     function createNotification(entry) { notificationState.items.push({ ...entry }); }
+    function getCurrentSettings() { return {}; }
+    function isNotificationExpired() { return false; }
     ${(/^const RECOVERED_NOTIFICATION_SUFFIX = .*;$/m.exec(appSource) || [""])[0]}
     ${extractFunction("stripRecoveredSuffix", { optional: true })}
-    ${extractFunctions(["sanitizeNotificationText", "normalizeNotificationSeverity", "mapOperationalNotificationCategory", "mergeOperationalNotificationEvents"])}
+    ${extractFunctions(["sanitizeNotificationText", "normalizeNotificationSeverity", "mapOperationalNotificationCategory", "readSeenOperationalEvents", "saveSeenOperationalEvents", "mergeOperationalNotificationEvents"])}
   `, context, { filename: "app.js (extracted)" });
   const incident = { id: "evt-1", severity: "critical", category: "agent", title: "OVH disconnected", message: "OVH is not reachable." };
   context.mergeOperationalNotificationEvents([incident]);

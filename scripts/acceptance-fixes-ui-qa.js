@@ -61,6 +61,15 @@
 // Found by the Build 219 RC8 acceptance in the installed app:
 //   A22 Home's Agent tile describes the selected computer's Agent: it reads it
 //       after a switch and when Home is opened, and claims nothing in between
+// Found by the Build 220 RC2 acceptance in the installed app:
+//   A15 also: the offer is on Home, its button restores the Helper, and nothing
+//       says the Helper is down once it runs again
+//   A23 a saved event keeps its own time in Activity, and one that expired or
+//       was cleared never comes back as new
+//   A24 the DEV Routing Diagnostics panel is hidden in a packaged app, also for
+//       the owner
+//   A25 the Routes and Share dialogs stack their title above the description;
+//       Fleet health never words "only the newest jobs were read" as failures
 // Set ACCEPTANCE_QA_SHOTS=<dir> to keep screenshots. ANX_QA_APP_ROOT runs
 // these checks against another checkout (used to show they fail before the
 // fixes).
@@ -198,10 +207,13 @@ async function main() {
       if (await useDevice.isVisible().catch(() => false)) await useDevice.click();
       await page.evaluate(() => window.showPage("dashboard"));
       const resumedFrom = Date.now();
-      await page.waitForTimeout(7000);
-      const resumed = readIpcLog(qa.logDir).filter((entry) => Date.parse(entry.timestamp) >= resumedFrom && entry.operation === "system:getSnapshot" && entry.message === "IPC request completed");
-      assert.ok(resumed.length >= 2, `the dashboard polls again after the unlock (${resumed.length} snapshots in 7 s)`);
-      console.log(`PASS A2 locked: 0 authorization errors in 12 s; unlocked: ${resumed.length} snapshot reads in 7 s`);
+      // Two finished reads, however long the first takes: reads never overlap,
+      // so a slow first one left a single read inside a fixed 7 s.
+      const readsSince = () => readIpcLog(qa.logDir).filter((entry) => Date.parse(entry.timestamp) >= resumedFrom && entry.operation === "system:getSnapshot" && entry.message === "IPC request completed").length;
+      while (readsSince() < 2 && Date.now() - resumedFrom < 30000) await page.waitForTimeout(250);
+      const resumedSeconds = ((Date.now() - resumedFrom) / 1000).toFixed(1);
+      assert.ok(readsSince() >= 2, `the dashboard polls again after the unlock (${readsSince()} snapshots in ${resumedSeconds} s)`);
+      console.log(`PASS A2 locked: 0 authorization errors in 12 s; unlocked: 2 snapshot reads in ${resumedSeconds} s`);
     });
     if (!runs("A2")) {
       await unlock();
@@ -639,6 +651,15 @@ async function main() {
           globalThis.__qaStatusCalls.push(payload);
           return { helperRestore: { needed: true, reason: "stopped" } };
         });
+        // The full reply comes from the same function in the app, so it says the
+        // same: left alone, it took the offer back whenever Home read it first.
+        globalThis.__qaHelperRestore = { needed: true, reason: "stopped" };
+        globalThis.__qaRealList = ipcMain._invokeHandlers.get("agentControl:list");
+        ipcMain.removeHandler("agentControl:list");
+        ipcMain.handle("agentControl:list", async (event, payload) => {
+          const reply = await globalThis.__qaRealList(event, payload);
+          return reply?.local ? { ...reply, local: { ...reply.local, helperRestore: globalThis.__qaHelperRestore } } : reply;
+        });
       });
       await page.evaluate(() => { window.showPage("dashboard"); });
       await page.reload();
@@ -650,7 +671,31 @@ async function main() {
       assert.deepStrictEqual(offer.item.actions, ["restoreHelper"]);
       const calls = await app.evaluate(() => globalThis.__qaStatusCalls.filter((payload) => payload?.only === "helper-restore").length);
       assert.strictEqual(calls, 1, "it is asked once per launch");
-      console.log("PASS A15 Restore AnxHost Helper is offered after sign-in");
+      // On Home, where it is seen: in Activity it sat below old pinned alerts.
+      const row = '[data-attention-id="helper-restore"]';
+      await waitFor(page, (selector) => document.querySelector(selector)?.offsetParent !== null && Boolean(document.querySelector(selector)), row, "the offer on Home", 10000);
+      await page.evaluate(async () => { agentControlState = null; await agentControlRefreshSettled; await refreshAgentControl(); await agentControlRefreshSettled; });
+      await waitFor(page, () => agentControlState?.local?.helperRestore?.needed === true, null, "a full status reply", 30000);
+      assert.ok(await page.evaluate((selector) => Boolean(document.querySelector(selector)), row), "a status reply that still needs the restore keeps the offer");
+      await shot(page, "a15-home-offer");
+      await app.evaluate(({ ipcMain }) => {
+        globalThis.__qaRestores = 0;
+        globalThis.__qaHelperRestore = { needed: false };
+        ipcMain.removeHandler("agentControl:restoreHelper");
+        ipcMain.handle("agentControl:restoreHelper", () => { globalThis.__qaRestores += 1; return { helperRestore: { needed: false, restored: true } }; });
+        ipcMain.removeHandler("agentControl:status");
+        ipcMain.handle("agentControl:status", () => ({ helperRestore: { needed: false } }));
+      });
+      await page.click(`${row} button`);
+      await waitFor(page, (selector) => !document.querySelector(selector), row, "the offer to leave Home after the restore", 10000);
+      assert.strictEqual(await app.evaluate(() => globalThis.__qaRestores), 1, "the button on Home restores the Helper once");
+      const left = await page.evaluate(() => notificationState.items.filter((item) => (item.actions || []).includes("restoreHelper")).length);
+      assert.strictEqual(left, 0, "Activity no longer offers to restore a Helper that runs");
+      await app.evaluate(({ ipcMain }) => {
+        ipcMain.removeHandler("agentControl:list");
+        ipcMain.handle("agentControl:list", globalThis.__qaRealList);
+      });
+      console.log("PASS A15 Restore AnxHost Helper is offered on Home after sign-in, works, and goes away");
     });
 
     await check("A16", async () => {
@@ -950,10 +995,74 @@ async function main() {
       console.log("PASS A22 Home's Agent tile follows the selected computer");
     });
 
+    await check("A23", async () => {
+      const result = await page.evaluate(() => {
+        const day = 24 * 60 * 60 * 1000;
+        const event = (id, ageDays, severity) => ({ id, at: new Date(Date.now() - ageDays * day).toISOString(), severity, category: "agent", title: `QA ${id}`, message: `QA ${id}.` });
+        const recent = event("qa-recent", 3, "info");
+        const old = event("qa-old", 40, "info");
+        const find = (id) => notificationState.items.find((item) => item.dedupKey === `op:${id}`) || null;
+        mergeOperationalNotificationEvents([recent, old]);
+        const shown = find("qa-recent");
+        const output = { recentAt: shown && shown.lastSeen, expectedAt: Date.parse(recent.at), old: Boolean(find("qa-old")) };
+        // Cleared by the user; the next launch reads the same events again.
+        notificationState.items = notificationState.items.filter((item) => item.dedupKey !== "op:qa-recent");
+        persistNotificationHistory();
+        mergeOperationalNotificationEvents([recent, old]);
+        output.cameBack = Boolean(find("qa-recent"));
+        // An entry an older build stamped with the time of the sync.
+        const polluted = event("qa-polluted", 5, "critical");
+        createNotification({ severity: "critical", category: "Agent", title: polluted.title, message: polluted.message, dedupKey: "op:qa-polluted", resolved: false });
+        mergeOperationalNotificationEvents([polluted]);
+        output.repaired = find("qa-polluted")?.lastSeen === Date.parse(polluted.at);
+        return output;
+      });
+      assert.strictEqual(result.recentAt, result.expectedAt, "an event three days old reads three days old");
+      assert.strictEqual(result.old, false, "an event past its retention is not shown as new");
+      assert.strictEqual(result.cameBack, false, "a cleared event stays cleared");
+      assert.strictEqual(result.repaired, true, "a wrong time saved by an older build is corrected");
+      console.log("PASS A23 saved events keep their own time and don't come back");
+    });
+
+    await check("A24", async () => {
+      const shown = await page.evaluate(async () => {
+        runtimeInfoState = { ...(runtimeInfoState || {}), developmentMode: false, trustedDevelopmentMode: false, isPackaged: true };
+        renderRoutingDiagnostics();
+        window.showPage("settings");
+        await refreshSettingsPermissions();
+        setActiveSettingsCategory("about");
+        const panel = document.querySelector("[data-routing-diagnostics]");
+        return { owner: canUseSettingsCapability("canViewDiagnostics"), visible: !panel.hidden && panel.offsetParent !== null };
+      });
+      assert.strictEqual(shown.owner, true, "checked as the owner");
+      assert.strictEqual(shown.visible, false, "the development panel stays hidden in a packaged app");
+      console.log("PASS A24 Routing Diagnostics is hidden in a packaged app");
+    });
+
+    await check("A25", async () => {
+      await page.evaluate(() => { window.showPage("nodes"); });
+      const button = await page.waitForSelector('[data-node-action="routes"], [data-node-routes]', { state: "attached", timeout: 15000 }).catch(() => null);
+      if (button) await button.evaluate((element) => element.click());
+      else await page.evaluate(() => openNodeRoutesModal("vps"));
+      await page.waitForSelector("#node-routes-title", { timeout: 10000 });
+      const boxes = await page.evaluate(() => {
+        const title = document.querySelector("#node-routes-title");
+        const text = title.nextElementSibling;
+        const rect = (element) => { const box = element.getBoundingClientRect(); return { top: box.top, bottom: box.bottom, left: box.left }; };
+        return { title: rect(title), text: rect(text) };
+      });
+      await shot(page, "a25-routes");
+      assert.ok(boxes.text.top >= boxes.title.bottom - 1 && Math.abs(boxes.text.left - boxes.title.left) < 2, `the description is under the title (${JSON.stringify(boxes)})`);
+      await page.evaluate(() => document.querySelector("[data-node-routes-close]").click());
+      const jobs = await page.evaluate(() => formatFleetJobs({ jobs: { available: true, byState: { succeeded: 100 }, total: 278, sampled: 100 } }));
+      assert.strictEqual(jobs, "Recent jobs: 100 succeeded (newest 100 of 278).");
+      console.log("PASS A25 dialog titles stack, and job counts say what was read");
+    });
+
     const unexpected = errors.filter((message) => !/ResizeObserver loop/.test(message));
     if (unexpected.length) failures.push(`renderer errors: ${unexpected.join(" | ")}`);
     if (failures.length) throw new Error(`${failures.length} check(s) failed:\n  ${failures.join("\n  ")}`);
-    console.log(`Acceptance fixes UI QA: ${only.size || 22} checks passed. Screenshots: ${shotsDir}`);
+    console.log(`Acceptance fixes UI QA: ${only.size || 25} checks passed. Screenshots: ${shotsDir}`);
   } finally {
     await Promise.race([app.close().catch(() => {}), new Promise((resolve) => setTimeout(resolve, 15000))]);
     await agent.stop().catch(() => {});

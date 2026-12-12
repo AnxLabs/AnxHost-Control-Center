@@ -264,6 +264,7 @@
     if (!action) return;
     if (action.kind === "computer") openComputer(action.target);
     else if (action.kind === "server") safe(() => openDashboardInstanceDetails(action.target), null);
+    else if (action.kind === "restore-helper") safe(() => restoreHelperFromNotification(), null);
     else if (action.kind === "page") safe(() => runDashboardFriendlyAction(action.target), null);
   }
 
@@ -284,6 +285,22 @@
       title: next.title,
       detail: next.detail || "",
       action: { label: "Do it", kind: "page", target: next.action },
+    }];
+  }
+
+  // Setup stopped this PC's Helper and couldn't start it, or couldn't set it up.
+  function helperRestoreItem() {
+    const offer = safe(() => helperRestoreOffer, null);
+    if (!offer) return [];
+    const stopped = offer.reason === "stopped";
+    return [{
+      id: "helper-restore",
+      severity: stopped ? "critical" : "warning",
+      title: stopped ? "The AnxHost Helper on this PC isn't running" : "The AnxHost Helper on this PC isn't set up",
+      detail: stopped
+        ? "Setup stopped it and could not start it again, so servers on this PC are not running."
+        : "Servers on this PC will not start after a restart until it is restored. Windows will ask for administrator approval.",
+      action: { label: "Restore AnxHost Helper", kind: "restore-helper" },
     }];
   }
 
@@ -338,7 +355,7 @@
       servers,
       now,
       explainFailure: root.AnxServerFailures ? root.AnxServerFailures.explainServerFailure : null,
-      extra: [...fleetItems(computers), ...nextStepItem()],
+      extra: [...helperRestoreItem(), ...fleetItems(computers), ...nextStepItem()],
     });
     const reportedPlayers = servers.filter((server) => server.running && server.players !== null);
     const overview = Model.buildOverview({
