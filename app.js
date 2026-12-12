@@ -941,8 +941,7 @@ let nodesState = { selectedNodeId: "application-host", nodes: [], applicationHos
 let nodeHealthState = null;
 let nodeHealthGeneration = 0;
 const nodeHealthSnapshotCache = new Map();
-let previousNodeHealthState = null;
-let previousOwnerOverviewState = null;
+const nodeHealthStabilizer = window.AnxHealthStability.createHealthStabilizer();
 let runtimeInfoState = null;
 let selectedNodeContextVersion = 0;
 let nodeSwitchInProgress = false;
@@ -8088,7 +8087,7 @@ function getOwnerMaintenanceSummary() {
 }
 
 function getOwnerDiagnosticsSummary() {
-  const groups = diagnosticsIssueGroups.length ? diagnosticsIssueGroups : groupDiagnosticIssues(agentLogEntries);
+  const groups = groupDiagnosticIssues(agentLogEntries);
   const critical = groups.filter((group) => getDiagnosticSeverityRank(group.severity) >= 3);
   return {
     state: critical.length ? "Degraded" : groups.length ? "Needs attention" : agentLogEntries.length ? "Healthy" : "Unknown",
@@ -8200,16 +8199,12 @@ function buildOwnerOverviewModel() {
 }
 
 function syncOwnerOverviewNotifications(model) {
-  if (!model || !previousOwnerOverviewState) {
-    previousOwnerOverviewState = model;
-    return;
-  }
-  const previousRank = NODE_HEALTH_SEVERITY_RANK[normalizeNodeHealthState(previousOwnerOverviewState.state)] || 0;
-  const nextRank = NODE_HEALTH_SEVERITY_RANK[normalizeNodeHealthState(model.state)] || 0;
-  if (nextRank >= 2 && nextRank > previousRank) {
+  if (!model) return;
+  const change = nodeHealthStabilizer.trackIncident("owner-overview", { state: normalizeNodeHealthState(model.state), quietStart: true });
+  if (change === "opened") {
     createNotification({
       category: "Owner",
-      severity: model.state === "Degraded" ? "critical" : "warning",
+      severity: "critical",
       title: `Owner overview ${model.state.toLowerCase()}`,
       message: `${model.issueCount} owner summaries need attention.`,
       dedupKey: `owner-overview:${model.state}`,
@@ -8217,7 +8212,7 @@ function syncOwnerOverviewNotifications(model) {
       actions: ["openDiagnostics", "openOperations"],
       resolved: false,
     });
-  } else if (previousRank >= 2 && nextRank <= 1) {
+  } else if (change === "recovered") {
     createNotification({
       category: "Owner",
       severity: "success",
@@ -8229,7 +8224,6 @@ function syncOwnerOverviewNotifications(model) {
       resolved: true,
     });
   }
-  previousOwnerOverviewState = model;
 }
 
 function renderOwnerOverviewList(container, items) {
@@ -40222,7 +40216,7 @@ function getMarketplaceInstanceHealthState() {
   };
 }
 
-function buildNodeHealthCategory({ id, label, state, evidence, checkedAt = Date.now(), issueCount = 0, workspace = "nodes", remediation = "Review", action = null, actions = null, stale = false, required = false, applicable = true, current = true, historicalIssueCount = 0 }) {
+function buildNodeHealthCategory({ id, label, state, evidence, checkedAt = Date.now(), issueCount = 0, workspace = "nodes", remediation = "Review", action = null, actions = null, stale = false, required = false, applicable = true, current = true, historicalIssueCount = 0, measurement = false }) {
   const applicableState = applicable !== false;
   const currentState = current !== false;
   const normalizedState = normalizeNodeHealthState(state);
@@ -40244,6 +40238,7 @@ function buildNodeHealthCategory({ id, label, state, evidence, checkedAt = Date.
     required: Boolean(required),
     applicable: applicableState,
     current: currentState,
+    measurement: measurement === true,
     workspace,
     remediation,
     action,
@@ -40264,16 +40259,18 @@ function getNodeHealthApplicability(node = {}) {
 
 function aggregateNodeHealthCategories(categories = []) {
   const applicable = categories.filter((category) => category.applicable !== false && category.state !== "Unavailable");
-  const current = applicable.filter((category) => category.current !== false && !category.stale);
+  // A problem that could not be re-checked is still the last thing known about
+  // this computer, so it counts until a newer check says otherwise.
+  const current = applicable.filter((category) => category.lastKnown || (category.current !== false && !category.stale));
   const requiredCurrent = current.filter((category) => category.required);
   const hasHealthyRequiredEvidence = requiredCurrent.some((category) => category.state === "Healthy");
   const degraded = current.find((category) => category.state === "Degraded");
   if (degraded) {
-    return { state: "Degraded", reason: `${degraded.label} has a current degraded condition.` };
+    return { state: "Degraded", reason: degraded.lastKnown ? `${degraded.label} was degraded when it was last checked.` : `${degraded.label} has a current degraded condition.` };
   }
   const warning = current.find((category) => category.state === "Warning");
   if (warning) {
-    return { state: "Warning", reason: `${warning.label} has a current warning.` };
+    return { state: "Warning", reason: warning.lastKnown ? `${warning.label} had a warning when it was last checked.` : `${warning.label} has a current warning.` };
   }
   const requiredUnknown = requiredCurrent.find((category) => category.state === "Unknown");
   if (requiredUnknown && !hasHealthyRequiredEvidence) {
@@ -40289,7 +40286,8 @@ function getNodeHealthIssueCategories(categories = []) {
   const roots = new Set();
   return categories.filter((category) => {
     const hasIssue = category.issueCount > 0;
-    if (category.applicable === false || category.current === false || category.stale || !hasIssue) {
+    const known = category.lastKnown || (category.current !== false && !category.stale);
+    if (category.applicable === false || !known || !hasIssue) {
       return false;
     }
     const evidence = `${category.label || ""} ${category.evidence || ""}`.toLowerCase();
@@ -40322,9 +40320,16 @@ function buildConnectivityHealth(node) {
   const latency = runtime?.latencyMs ?? target?.latencyMs;
   const lastHeartbeat = node?.connection?.lastSeen || node?.updatedAt || target?.lastHeartbeat || null;
   let state = visual === "online" ? "Healthy" : visual === "warning" ? "Warning" : ["offline", "error"].includes(visual) ? "Degraded" : "Unknown";
+  let measurement = false;
   if (connectionState.state === "Authentication Required") state = "Degraded";
-  else if (Number.isFinite(latency) && latency > NODE_HEALTH_RESOURCE_THRESHOLDS.latencyWarningMs) state = "Warning";
-  else if (node?.kind === "agent" && isNodeHealthStale(lastHeartbeat, 2 * NODE_HEALTH_STALE_MS) && visual === "online") state = "Warning";
+  else if (visual === "online" && Number.isFinite(latency) && latency > NODE_HEALTH_RESOURCE_THRESHOLDS.latencyWarningMs) {
+    state = "Warning";
+    measurement = true;
+  }
+  // When the connection was checked, not when the computer was last seen: an
+  // offline computer's last contact only gets older, and reading it as the time
+  // of the check turned a known outage into "no current evidence".
+  const checkedAt = Date.parse(connectionState.checkedAt || node?.lastHealthCheckedAt || node?.connection?.checkedAt || lastHeartbeat || "") || Date.now();
   return buildNodeHealthCategory({
     id: "connectivity",
     label: "Connectivity",
@@ -40335,8 +40340,9 @@ function buildConnectivityHealth(node) {
       lastHeartbeat ? `Last heartbeat ${formatHealthCheckedAt(lastHeartbeat)}` : "Heartbeat unavailable",
       node?.kind === "application-host" ? "Local application host" : node?.agentUrl || "Agent URL unavailable",
     ].join(" · "),
-    checkedAt: lastHeartbeat ? Date.parse(lastHeartbeat) || Date.now() : Date.now(),
+    checkedAt: node?.kind === "application-host" ? Date.now() : checkedAt,
     issueCount: state === "Healthy" ? 0 : 1,
+    measurement,
     required: true,
     workspace: "nodes",
     remediation: "Test connection",
@@ -40478,6 +40484,7 @@ function buildResourceHealth(node = getSelectedNode()) {
       : `${node?.displayName || "Node"} resource metrics have not loaded for this node.`,
     checkedAt: snapshot ? latestSystemSnapshotAt : null,
     issueCount: stateIssues.length,
+    measurement: true,
     required: true,
     current: Boolean(snapshot),
     workspace: "dashboard",
@@ -40619,34 +40626,52 @@ function buildOperationsHealth() {
   });
 }
 
-function buildDiagnosticsHealth() {
-  const groups = diagnosticsIssueGroups.length ? diagnosticsIssueGroups : groupDiagnosticIssues(agentLogEntries);
-  const actionable = groups.filter((group) => {
+// This log is written by AnxHost on this PC. It records window events, warnings
+// and failures of every computer AnxHost talks to, so it says nothing about the
+// health of one Agent computer: that comes from that computer's own checks.
+function buildDiagnosticsHealth(node = getSelectedNode()) {
+  const actions = [
+    { label: "Open Diagnostics", action: "open-diagnostics" },
+    { label: "Export bundle", action: "export-diagnostics-bundle" },
+  ];
+  if (node?.kind !== "application-host") {
+    return buildNodeHealthCategory({
+      id: "diagnostics",
+      label: "Diagnostics",
+      state: "Unavailable",
+      evidence: `The diagnostics log belongs to AnxHost on this PC and is not a check of ${node?.displayName || "this computer"}.`,
+      required: false,
+      applicable: false,
+      current: false,
+      workspace: "diagnostics",
+      remediation: "Open Diagnostics",
+      action: "open-diagnostics",
+      actions,
+    });
+  }
+  // All entries, whatever filter the Diagnostics page has. Only a crash of
+  // AnxHost itself is a current problem of this PC; the rest is history.
+  const groups = groupDiagnosticIssues(agentLogEntries);
+  const recentCrashes = groups.filter((group) => {
     const lastSeen = Date.parse(group.lastSeen || group.latest?.timestamp || "");
-    return Number.isFinite(lastSeen) && Date.now() - lastSeen <= NODE_HEALTH_ACTIONABLE_DIAGNOSTIC_MS;
+    return getDiagnosticSeverityRank(group.severity) >= 4 && Number.isFinite(lastSeen) && Date.now() - lastSeen <= NODE_HEALTH_ACTIONABLE_DIAGNOSTIC_MS;
   });
-  const critical = actionable.filter((group) => getDiagnosticSeverityRank(group.severity) >= 3);
   return buildNodeHealthCategory({
     id: "diagnostics",
     label: "Diagnostics",
-    state: critical.length ? "Degraded" : actionable.length ? "Warning" : groups.length ? "Healthy" : agentLogEntries.length ? "Healthy" : "Unknown",
-    evidence: actionable.length
-      ? `${actionable.length} current actionable grouped issue${actionable.length === 1 ? "" : "s"} from ${agentLogEntries.length} sanitized log entries.`
-      : groups.length
-        ? `${groups.length} historical grouped diagnostic issue${groups.length === 1 ? "" : "s"} from ${agentLogEntries.length} sanitized log entries; no recent actionable issue detected.`
-        : `${groups.length} grouped issue${groups.length === 1 ? "" : "s"} from ${agentLogEntries.length} sanitized log entries.`,
+    state: recentCrashes.length ? "Warning" : agentLogEntries.length ? "Healthy" : "Unknown",
+    evidence: recentCrashes.length
+      ? `AnxHost recorded ${recentCrashes.length} critical error${recentCrashes.length === 1 ? "" : "s"} in the last 15 minutes.`
+      : `${groups.length} recorded issue${groups.length === 1 ? "" : "s"} in ${agentLogEntries.length} log entries; none is a current problem of this PC.`,
     checkedAt: Date.now(),
-    issueCount: actionable.length,
-    historicalIssueCount: Math.max(0, groups.length - actionable.length),
+    issueCount: recentCrashes.length,
+    historicalIssueCount: Math.max(0, groups.length - recentCrashes.length),
     required: false,
     current: agentLogEntries.length > 0,
     workspace: "diagnostics",
     remediation: "Open Diagnostics",
     action: "open-diagnostics",
-    actions: [
-      { label: "Open Diagnostics", action: "open-diagnostics" },
-      { label: "Export bundle", action: "export-diagnostics-bundle" },
-    ],
+    actions,
   });
 }
 
@@ -40705,11 +40730,11 @@ function buildNodeHealthModel(node = getSelectedNode()) {
     buildMarketplaceHealth(),
     buildFilesHealth(),
     buildOperationsHealth(),
-    buildDiagnosticsHealth(),
+    buildDiagnosticsHealth(selectedNode),
     buildUpdatesHealth(),
     buildMaintenanceHealth(),
   ];
-  const categories = rawCategories.map((category) => {
+  const categories = nodeHealthStabilizer.stabilize(cacheKey, rawCategories.map((category) => {
     if (applicability.agentNode && ["updates", "maintenance"].includes(category.id)) {
       return { ...category, state: "Unavailable", applicable: false, current: false, issueCount: 0, evidence: `${category.label} is local-host-only and does not apply to remote Agent nodes.` };
     }
@@ -40720,7 +40745,7 @@ function buildNodeHealthModel(node = getSelectedNode()) {
       return { ...category, current: false, issueCount: 0, evidence: `${category.label} evidence belongs to the active node and is not applied to ${selectedNode.displayName || selectedNode.id}.` };
     }
     return category;
-  });
+  }), Date.now());
   const aggregate = aggregateNodeHealthCategories(categories);
   const currentIssueCategories = getNodeHealthIssueCategories(categories);
   const issueCount = currentIssueCategories.reduce((sum, category) => sum + (category.issueCount || 0), 0);
@@ -40763,25 +40788,29 @@ function getSharedNodeHealthModel(node = getSelectedNode()) {
   return health;
 }
 
+// One alert when a computer's health becomes degraded and one when it has
+// recovered, however often the page is redrawn in between.
 function syncNodeHealthNotifications(health) {
-  if (!health || !previousNodeHealthState || previousNodeHealthState.nodeId !== health.nodeId) {
-    previousNodeHealthState = health;
-    return;
-  }
-  const previousRank = NODE_HEALTH_SEVERITY_RANK[normalizeNodeHealthState(previousNodeHealthState.state)] || 0;
-  const nextRank = NODE_HEALTH_SEVERITY_RANK[normalizeNodeHealthState(health.state)] || 0;
-  if (nextRank >= 2 && nextRank > previousRank) {
+  if (!health) return;
+  const degraded = (health.categories || []).filter((category) => category.state === "Degraded");
+  const change = nodeHealthStabilizer.trackIncident(health.cacheKey, {
+    state: normalizeNodeHealthState(health.state),
+    // Alerts already report a computer that cannot be reached.
+    quietStart: degraded.every((category) => ["connectivity", "agent"].includes(category.id)),
+  }, health.updatedAt);
+  if (change === "opened") {
     createNotification({
       category: "Nodes",
-      severity: health.state === "Degraded" ? "critical" : "warning",
+      severity: "critical",
       title: `${health.nodeName} health ${health.state.toLowerCase()}`,
       message: health.summary,
       dedupKey: `node-health:${health.nodeId}:${health.state}`,
+      relatedNodeId: health.nodeId,
       relatedWorkspace: "nodes",
       actions: ["openDiagnostics", "openOperations"],
       resolved: false,
     });
-  } else if (previousRank >= 2 && nextRank <= 1) {
+  } else if (change === "recovered") {
     createNotification({
       category: "Nodes",
       severity: "success",
@@ -40793,7 +40822,6 @@ function syncNodeHealthNotifications(health) {
       resolved: true,
     });
   }
-  previousNodeHealthState = health;
 }
 
 // The node details drawer can be open for any computer, not only the selected
@@ -41029,7 +41057,8 @@ function renderNodeHealth(health = getSharedNodeHealthModel()) {
         createTextElement("p", evidence.summary, "node-health-summary-text"),
         meta,
       );
-      if (category.stale) body.append(createTextElement("p", "Stale or unavailable data", "security-event-meta"));
+      if (category.lastKnown) body.append(createTextElement("p", "Not re-checked since. Shown until a newer check succeeds.", "security-event-meta"));
+      else if (category.stale) body.append(createTextElement("p", "Stale or unavailable data", "security-event-meta"));
       body.append(createNodeHealthDetails(category, evidence));
       row.append(body, createNodeHealthBadge(category.state));
       const actions = document.createElement("div");

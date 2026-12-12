@@ -350,6 +350,7 @@
     "windows-startup-registration:smoke": "node scripts/windows-startup-registration-state-smoke.js",
     "windows-agent-lifecycle-migration:smoke": "node scripts/windows-agent-lifecycle-migration-smoke.js",
     "node-health:smoke": "node scripts/node-health-smoke.js",
+    "node-health-stability:smoke": "node scripts/node-health-stability-smoke.js",
     "security:page:smoke": "node scripts/security-page-smoke.js",
     "security:backup:smoke": "node scripts/security-backup-smoke.js",
     "security:loading-state:smoke": "node scripts/security-loading-state-smoke.js",
