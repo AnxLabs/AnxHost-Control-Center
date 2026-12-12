@@ -168,4 +168,30 @@ there: the update, refused-prompt and failed-save cases pass; P6's button and P7
 signed-in owner. Results and the two further fixes: `docs/anxhost/UPGRADE_ACCEPTANCE_220.md`.
 The installed app on this PC was not touched.
 
-**Next gate:** the owner approves pushing the RC1 fixes to `dev` and building RC2.
+## RC2 (signed): run 48995717893, commit `71369e2d`
+
+The owner approved the push and RC2 on 2026-12-12. `dev` was fast-forwarded
+`dbb7090e..71369e2d` (2 commits) and built by `windows-release.yml` (publish skipped,
+nothing released). All jobs green; RC validation 459 of 459 on Linux.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `AnxOS-Control-Center-Setup-2.1-build220.exe` (441,721,176 bytes) | `2b2c2de8bf1cc158452770d65205b841c930d11ac31cd75b0d31a76516f87df3` |
+| `AnxOS-Control-Center-2.1-build220-portable.exe` (439,966,960 bytes) | `1c3df1ceaaf011f90856798c0973dec5df212f6aecc5b6e206ed95b3fc1dac1a` |
+| `AnxOS-Control-Center-2.1-build220.deb` | `1afa1177b88a81ea01abe1feb4b6c87841a2d18791425003452d7f08e1f91d59` |
+| `AnxOS-Control-Center-2.1-build220.AppImage` | `5bd03e044221416a5bf3ca823a68112623a3491d320b9d9756fce3191002c0f1` |
+| `AnxOS-Agent-2.1-build220.deb` | `1b487564a8903fc48d8c51140c77496a8a872fb4764fff7b5f5e9e0b808e3345` |
+
+- Setup and portable: Authenticode Valid, timestamped, same signer and chain as RC1
+  (online revocation check). `latest.yml`, `latest-linux.yml` and the Agent's `.sha256` match.
+- Setup's Windows file version is 2.1.0.220 (RC1: 2.0.0.220), and it holds the new last
+  screen, not the old one.
+- Only Setup changed since RC1. In the Linux `.deb`, all 2,732 packed app files are identical except
+  `release-build.json` (the build stamp); in the Agent package only `agent-release.json`
+  differs. RC1's results for the app and Agent therefore still apply.
+- CI's package check: 0 unresolved requires in the AppImage, the `.deb` and the Windows app.
+- Files: `artifacts/build220-rc2-run48995717893` in this worktree (ignored by Git).
+
+**Next gate:** the owner replies `confirmed` to start RC2's Setup in Windows Sandbox (the
+update again, plus a Windows user name with an accent). Installing on the owner's PC is
+asked separately after that; there, P6's button and P7 are tested with the owner signed in.
