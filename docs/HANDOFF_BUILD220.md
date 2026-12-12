@@ -84,3 +84,49 @@ Read-only check of the owner's computers on 2026-12-11:
 | VPS | Debian 13, Agent 2.0-build218 active since 2026-11-29, no restarts, a system restart is pending. The desktop shows it as offline because its tunnel is started by hand |
 | Node 01 | Not registered in AnxHost, no SSH alias, and not visible on the private network. Nothing to inspect |
 | SAUS | No SAUS service on either computer |
+
+## 220-H to 220-J Review, validation and RC preparation (2026-12-11)
+
+- **GitHub:** `docs/anxhost/GITHUB_REVIEW_220.md`. Issue #54 can be closed as
+  fixed in Build 216. Draft PR #48 should be closed, not merged: run on today's
+  release list, it offers Private Alpha users Build 209. One small part is worth
+  building again (never offer an `-rc` tag by default). Nothing was changed on
+  GitHub.
+- **Version:** `release.json` 2.1 / 220, package 2.1.0. Application id, install
+  path, signing identity and data folders are unchanged (`frozen-identifiers:smoke`).
+  The website still names the published Build 219 until 220 is promoted.
+- **Security:** the new channels copy their fields one by one. A deployment or a
+  change without the key of its review is refused. Applying a Blueprint change
+  needs the install permission; every role that has it can also edit servers and
+  backups, so it opens no new way in. No fleet or advice action runs a command,
+  opens a port or changes a firewall.
+- **Duplicate information:** the Fleet panel on Computers was replaced, not added
+  to. Home lists only problems it has no item for. No new polling loop.
+
+| Check | Result |
+| --- | --- |
+| `rc:validate` on `508a6c25` | 455 of 459. The four: new controls not in the capability inventory, two tests with version 2.0 written into them, and one that failed on Windows line endings (also on unchanged Build 219 code). Fixed in `43bcaa64`; those four pass. The full run was not repeated |
+| `qa:release` on `43bcaa64` | 162 of 162, 24.5 minutes, every real-app suite included |
+| `cargo test` (Setup) | 15 of 15 |
+| `upgrade-from-219:acceptance` | 8 of 8 |
+| `git diff --check` | clean |
+
+### Not verified
+
+- The real Setup from 219 to 220, Restore Helper after a simulated failure, and
+  the approval prompt without a black window (ANXH-BL-4, ANXH-BL-8): need the
+  signed RC1 in Windows Sandbox.
+- Blueprints on several computers, drift and Agent updates on real computers:
+  run against stand-in Agents only.
+- The deploy guard in a real Pages deploy (ANXH-BL-1), and the real Docker
+  details against a real daemon (ANXH-BL-3).
+- Linux packages of this build: CI builds and checks them.
+
+### Next
+
+1. The owner approves pushing these commits to `dev` and building the signed RC1
+   (existing workflow).
+2. Verify RC1: CI, signature, checksums, package contents and sizes against
+   Build 219's.
+3. Sandbox acceptance, `docs/anxhost/UPGRADE_ACCEPTANCE_220.md` part 2.
+4. Ask before installing RC1 on the owner's PC.

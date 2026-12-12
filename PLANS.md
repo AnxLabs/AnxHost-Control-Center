@@ -3,7 +3,7 @@
 This file holds the plan of the build in progress first, then the plans of
 earlier builds, kept unchanged as the record.
 
-- **Build 220: Operation Fleet** (v2.1, in progress, below)
+- **Build 220: Operation Fleet** (v2.1, stopped at the signed RC1 approval gate, below)
 - **Build 219: Operation Blueprints** (published 2026-12-09 as `v2.0-build219` from RC9 `f992e530`, below)
 - **Build 218: Operation Unity** (published 2026-11-28 as `v2.0-build218` from RC1 `dbd9f80d`, below)
 - **Build 217: Operation Refinement** (published 2026-11-27 as `v2.0-build217` from RC1 `9e1b3455`, below)
@@ -17,7 +17,7 @@ earlier builds, kept unchanged as the record.
 | Field | Value |
 | --- | --- |
 | Product | **AnxHost Control Center v2.1 Build 220** |
-| Status | In progress. Plan written 2026-12-11 from the owner's Build 220 brief, after 220-0 context recovery (section 1). Record: `docs/HANDOFF_BUILD220.md`. |
+| Status | Plan written 2026-12-11 from the owner's Build 220 brief, after 220-0 context recovery (section 1). 220-A to 220-J done as local checkpoint commits, nothing pushed. rc:validate 455/459, the other four fixed and rerun; qa:release 162/162. 220-G part 2 (the signed installers) needs RC1. Stopped at the signed RC1 approval gate. Record: `docs/HANDOFF_BUILD220.md`. |
 | Baseline | `origin/dev` at `056f5a57` ("record Build 219 publication"): `v2.0-build219` (tag on RC9 `f992e530`) plus its records and the website promotion (`8f937a7a`). |
 | Development branch | `claude/anxhost-build-220-recovery-b9fcef`. The worktree started on an old Build 210 commit (`8745dcce`, an ancestor of `dev`) and was fast-forwarded to `056f5a57` with `git merge --ff-only`. |
 | Governing protocol | `AGENTS.md` (ADP) |
