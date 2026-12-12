@@ -192,6 +192,9 @@ nothing released). All jobs green; RC validation 459 of 459 on Linux.
 - CI's package check: 0 unresolved requires in the AppImage, the `.deb` and the Windows app.
 - Files: `artifacts/build220-rc2-run48995717893` in this worktree (ignored by Git).
 
-**Next gate:** the owner replies `confirmed` to start RC2's Setup in Windows Sandbox (the
-update again, plus a Windows user name with an accent). Installing on the owner's PC is
-asked separately after that; there, P6's button and P7 are tested with the owner signed in.
+The owner replied `confirmed` for Windows Sandbox on 2026-12-12 (not for this PC). RC2 passed
+there, from a user folder with an accent; nothing needs an RC3. Results:
+`docs/anxhost/UPGRADE_ACCEPTANCE_220.md`. The installed app on this PC was not touched.
+
+**Next gate:** the owner's separate `confirmed` to install RC2 over the app on this PC. There,
+P6's button and P7 are tested with the owner signed in.

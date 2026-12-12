@@ -80,7 +80,7 @@ instead of stopped loses its data. Two ran: one set to start automatically, one 
 | P8 | Pass: one server's save failed and one took longer than its limit. Setup said 2 servers did not stop normally, and each Console said why. A repair with healthy servers showed no warning |
 
 All 625 program files were validly signed, and Smart App Control (on) blocked nothing.
-One click on Repair had no effect, once; 12 more tries all worked. Not explained.
+One click on Repair had no effect, once; 12 more tries all worked. Explained on RC2, below.
 
 Found, and fixed after RC1:
 
@@ -88,3 +88,29 @@ Found, and fixed after RC1:
   down. It now says they were stopped, and which ones the user has to start.
 - Setup read the installer's progress as UTF-8, but NSIS writes it in Windows' ANSI code page.
   An accent in the user's folder name would have hidden all progress and the Helper's result.
+
+### Result on RC2 (2026-12-12, one fresh Sandbox, user folder `C:\Users\José`)
+
+Smart App Control on, approval prompt on. The same stand-in servers as for RC1: one set to
+start automatically, one not. The Sandbox's own user was given the accented folder; it has no
+other account that can sign in.
+
+| Case | Result |
+| --- | --- |
+| Update 219 to RC2 with both servers running | Pass: both worlds saved (65 of 65). The automatic one came back with its world, the other stayed stopped |
+| Progress from a folder with an accent | Pass: every step, the copied size and the percentage showed, and the Helper's result arrived |
+| Setup's last screen | Pass: says 2 servers were stopped, that the old build can't confirm the save, and which ones to start |
+| Approval refused (timed out), twice | Pass: "Administrator approval was not given", and the server Setup stopped stays down until the Helper runs |
+| Approval prompt broken off | Pass: "could not be confirmed started", with the same sentence |
+| Repairs from Build 220 with a healthy server | Pass: no save warning; the server came back each time with its world |
+| Data | Pass: none of 28 files missing after one update and seven repairs. After the update only server state, the Helper's record and a cache had changed |
+| Program files | 625 of 625 validly signed; Code Integrity blocked nothing |
+
+**The ignored click on Repair** came back (6 times, always the test tool's first contact with the
+window). Setup's page was ready and had focus, but never received the click. A real mouse click
+was never ignored: 18 of 18 worked, from 1 second after the window opened. Every case with a screenshot had
+Windows' firewall question for the server's Java on top of Setup; without it the tool's click worked 6 of
+6 times too. So this is the test tool, not something a user with a mouse meets. Why the tool's
+click is dropped was not proven.
+
+Still open, as for RC1: P6's button in the app and P7 need a signed-in owner.
