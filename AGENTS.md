@@ -11,7 +11,7 @@ Every contribution to this repository must follow this protocol. The ADP is the 
 | Field | Value |
 | --- | --- |
 | Protocol Name | AnxOS Development Protocol (ADP) |
-| Current Version | 1.0 |
+| Current Version | 1.1 |
 | Status | Active |
 | Owner | Project Owner |
 | Applies To | All Contributors (Human and AI) |
@@ -32,6 +32,7 @@ Every contribution to this repository must follow this protocol. The ADP is the 
 - [Coding Standards](#coding-standards)
 - [Security](#security)
 - [Runtime Diagnostics](#runtime-diagnostics)
+- [Development Pace](#development-pace)
 - [Validation Rules](#validation-rules)
 - [Definition of Done](#definition-of-done)
 - [Git Workflow](#git-workflow)
@@ -160,6 +161,26 @@ Do not expand scope with unrelated refactors, speculative features, or optional 
 - Treat all runtime logs as untrusted and potentially incomplete.
 - Never commit `.dev-logs/` or bypass the shared redaction utility when adding diagnostics.
 
+## Development Pace
+
+Owner direction, 2026-12-13: **Complete → Validate → Release → Move forward.** Product direction is
+ANXHOST-NORTHSTAR (AnxGraph, project `anxhost`). These rules say how much to test and when. They change no
+approval gate, signing, security check or backup. Where another section asks for more repetition, these apply.
+
+- Finish planned features before refining existing ones. No unrequested redesigns, benchmarks or features.
+- Do realistic UI acceptance in local development, before asking for a signed RC: from the page where the
+  problem was seen, with realistic old data.
+- Investigate the whole class of a defect (every caller, entry and page), not only the case that was seen.
+- After a change, run focused regression tests. Run the complete validation once, at the release gate.
+- Reuse evidence that is still valid: do not rerun a passed suite when nothing it covers has changed. Say which
+  commit the evidence is from. Release CI always runs.
+- In RC acceptance, check what changed, installation integrity, kept data and relevant regressions.
+- Block a release for a real security, data-loss, compatibility or functional defect. Put cosmetic issues and
+  optional improvements in the AnxGraph backlog and continue.
+- Say a fleet feature is fully supported only after testing it in an isolated environment. List the real-world
+  tests that are still missing.
+- Keep reports short.
+
 ## Validation Rules
 
 - Never skip required validation.
@@ -257,19 +278,20 @@ After the user replies `confirmed`:
 After installation is complete, and after `done` when a manual sensitive step was required:
 
 - Continue full acceptance testing using Computer Use.
-- Verify every major workflow.
-- Inspect for UI issues, broken workflows, layout problems, clipping, overflow, upgrade regressions, missing data, loading issues, error handling problems, and unexpected dialogs.
+- Verify the changed workflows, installation integrity, kept data and relevant regressions.
+- Inspect them for UI issues, broken workflows, layout problems, clipping, overflow, upgrade regressions, missing data, loading issues, error handling problems, and unexpected dialogs.
 - Capture screenshots of major findings.
 
-If any issue is discovered:
+If a release-blocking defect is discovered (see [Development Pace](#development-pace); other issues go to the
+backlog and acceptance continues):
 
 1. Stop acceptance.
 2. Capture redacted diagnostics and screenshots.
 3. Identify the root cause.
 4. Fix the issue.
-5. Repeat all required validation.
+5. Run focused tests, then the complete validation once, at the release gate.
 6. Generate and verify a new signed release candidate.
-7. Restart upgrade and acceptance testing from the beginning, including the required approval gates.
+7. Repeat the upgrade, with the required approval gates, and test the change and what it could have broken.
 
 ### Phase 7 — Final Acceptance
 
@@ -1907,6 +1929,11 @@ Keep optional ideas separate from active work. An item in this list is not autho
 ## Workflow Changelog
 
 Record protocol changes here without removing prior entries. Add new versions above older versions.
+
+### Version 1.1 (2026-12-13, directed by the owner)
+
+Added [Development Pace](#development-pace): focused tests after a change, complete validation once at the release
+gate, reuse of valid evidence, and which defects block a release. Phase 6 follows it. No approval gate changed.
 
 ### Version 1.0
 
