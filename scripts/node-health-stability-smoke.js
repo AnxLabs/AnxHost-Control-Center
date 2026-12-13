@@ -101,6 +101,19 @@ check("A9", "a computer that was already offline when first looked at is not ann
   assert.strictEqual(s.trackIncident("agent:vps", { state: "Degraded", quietStart: true }, T0 + 80 * SECOND), "opened", "Losing it later is news.");
 });
 
+check("A10", "a computer is clear only after a minute without a problem", () => {
+  const s = createHealthStabilizer();
+  const clearAt = (seconds, state) => { s.trackIncident("agent:a", { state }, T0 + seconds * SECOND); return s.isClear("agent:a", T0 + seconds * SECOND); };
+  assert.strictEqual(s.isClear("agent:a", T0), false, "A computer nobody looked at is not clear.");
+  assert.strictEqual(clearAt(0, "Unknown"), false);
+  assert.strictEqual(clearAt(90, "Healthy"), false, "Not on the first good answer.");
+  assert.strictEqual(clearAt(149, "Healthy"), false);
+  assert.strictEqual(clearAt(150, "Healthy"), true);
+  assert.strictEqual(clearAt(160, "Degraded"), false);
+  assert.strictEqual(clearAt(170, "Healthy"), false, "A new problem starts the minute again.");
+  assert.strictEqual(clearAt(230, "Healthy"), true);
+});
+
 // ---------------------------------------------------------------- Part B
 // app.js as it is, or another copy of it to compare with (ANXHOST_APP_JS).
 const source = fs.readFileSync(process.env.ANXHOST_APP_JS || path.join(root, "app.js"), "utf8").replace(/\r\n/g, "\n");
@@ -113,6 +126,7 @@ function slice(from, to) {
 const code = [
   slice("const DIAGNOSTIC_LOG_LIMIT", "// SMOOTH-1004"),
   slice("const NODE_HEALTH_STALE_MS", "// The node details drawer can be open for any computer"),
+  slice("const RECOVERED_NOTIFICATION_SUFFIX", "function readSeenOperationalEvents"),
 ].join("\n");
 
 function createApp() {
@@ -126,9 +140,15 @@ function createApp() {
     Date: FakeDate, console,
     window: { AnxHealthStability: require(path.join(root, "src", "shared", "healthStability.js")) },
     createNotification: (entry) => alerts.push(entry),
+    notificationState: { items: [] },
+    saved: { count: 0 },
   });
   vm.runInContext(`
     let previousNodeHealthState = null;
+    const NOTIFICATION_MAX_MESSAGE_LENGTH = 520;
+    const loadNotificationHistory = () => {}; const renderNotificationCenter = () => {};
+    const persistNotificationHistory = () => { saved.count += 1; };
+    const sanitizeNotificationText = (value, limit) => String(value).trim().slice(0, limit);
     const nodeHealthStabilizer = window.AnxHealthStability.createHealthStabilizer();
     let nodeHealthState = null; const nodeHealthSnapshotCache = new Map();
     let nodes = new Map(); let selectedId = "anxlab";
@@ -163,6 +183,8 @@ function createApp() {
   return {
     api: context.api,
     alerts,
+    history: context.notificationState,
+    saved: context.saved,
     set now(value) { now = value; },
     node(id, state, checkedAt, lastSeen = checkedAt) {
       const iso = new Date(checkedAt).toISOString();
@@ -272,6 +294,36 @@ check("B6", "a failed server is counted, and another computer never inherits it"
   const other = app.api.read();
   assert.strictEqual(other.state, "Healthy");
   assert.strictEqual(other.issueCount, 0);
+});
+
+check("B7", "alerts left from an earlier launch end once the computer is healthy again", () => {
+  const app = createApp();
+  const alert = (id, dedupKey, title) => ({ id, dedupKey, title, message: "7 current issues.", resolved: false });
+  app.history.items = [
+    alert("own", "node-health:anxlab:Degraded", "anxlab health degraded"),
+    // Builds before 220 RC4 saved these words instead of the computer's ID.
+    alert("older", "node-health:internal reference:Degraded", "anxlab health degraded"),
+    alert("other", "node-health:vps:Degraded", "vps health degraded"),
+    alert("other-older", "node-health:internal reference:Degraded", "vps health degraded"),
+    alert("unrelated", "op:evt-1", "Backup failed"),
+  ];
+  const resolved = () => app.history.items.filter((item) => item.resolved).map((item) => item.id);
+  const readAt = (seconds, state) => {
+    app.now = T0 + seconds * SECOND;
+    app.node("anxlab", state, T0 + seconds * SECOND);
+    return app.api.read().state;
+  };
+  assert.strictEqual(readAt(0, "Offline"), "Degraded");
+  assert.strictEqual(readAt(90, "Offline"), "Degraded");
+  assert.deepStrictEqual(resolved(), [], "Nothing ends while the computer has a problem.");
+  assert.strictEqual(readAt(120, "Connected"), "Healthy");
+  assert.deepStrictEqual(resolved(), [], "Not on the first good answer.");
+  assert.strictEqual(readAt(185, "Connected"), "Healthy");
+  assert.deepStrictEqual(resolved(), ["own", "older"], "Only this computer's health alerts end.");
+  assert.strictEqual(app.history.items[0].message, "7 current issues. — recovered");
+  readAt(200, "Connected");
+  assert.strictEqual(app.history.items[0].message, "7 current issues. — recovered", "The note is added once.");
+  assert.strictEqual(app.saved.count, 1, "The history is saved once.");
 });
 
 results.forEach((line) => console.log(line));

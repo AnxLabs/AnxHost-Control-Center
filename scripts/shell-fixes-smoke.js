@@ -877,6 +877,42 @@ check("S12", "a message that already contains the recovery text keeps one suffix
 });
 
 // ---------------------------------------------------------------------------
+// S13 Build 220 RC3 acceptance: saved text that grew, and IDs that were lost
+// ---------------------------------------------------------------------------
+
+check("S13", "a game's name is never repeated, and two computers never share an ID", () => {
+  const catalogue = JSON.parse(fs.readFileSync(path.join(ROOT, "config", "marketplace-templates.json"), "utf8"));
+  const templates = Array.isArray(catalogue) ? catalogue : catalogue.templates;
+  assert.ok(templates.length > 20, "checked with the real catalogue");
+  const context = { console, NOTIFICATION_MAX_MESSAGE_LENGTH: 520, getMarketplaceTemplates: () => templates };
+  vm.createContext(context);
+  vm.runInContext(`
+    ${extractFunctions(["redactOperationText", "getFriendlyOperationText", "sanitizeNotificationText"])}
+    ${extractFunction("sanitizeNotificationId", { optional: true })}
+    ${extractFunction("repairRepeatedNames", { optional: true })}
+    this.clean = sanitizeNotificationText;
+    this.cleanId = typeof sanitizeNotificationId === "function" ? sanitizeNotificationId : sanitizeNotificationText;
+    this.repair = typeof repairRepeatedNames === "function" ? repairRepeatedNames : (value) => value;
+  `, context, { filename: "app.js (extracted)" });
+  const changed = templates.filter((template) => template.displayName).flatMap((template) => {
+    const text = `${template.displayName} is signed in to your account.`;
+    return context.clean(context.clean(text)) === text ? [] : [template.displayName];
+  });
+  assert.deepStrictEqual(changed, [], "cleaning a template's own name changes nothing");
+  assert.strictEqual(context.clean("Installing hytale failed."), "Installing Hytale Dedicated Server failed.", "an ID still becomes a name");
+  assert.strictEqual(context.clean("Could not start hytale-2."), "Could not start hytale-2.", "a server called hytale-2 keeps its name");
+  assert.strictEqual(
+    context.repair("Hytale Dedicated Server Dedicated Server Dedicated Server is signed in to your Hytale Dedicated Server Dedicated Server account."),
+    "Hytale Dedicated Server is signed in to your Hytale Dedicated Server account.",
+    "text an older build already repeated is repaired",
+  );
+  assert.strictEqual(context.repair("FiveM FXServer FXServer started."), "FiveM FXServer started.");
+  const ids = ["agent-device-1111aaaa-2222-3333", "agent-device-4444bbbb-5555-6666"];
+  assert.deepStrictEqual(ids.map((id) => context.cleanId(`node-health:${id}:Degraded`)), ids.map((id) => `node-health:${id}:Degraded`), "two computers' alerts are kept apart");
+  assert.ok(!/hunter2/.test(context.cleanId("toast:error:password=hunter2")), "a key is still redacted");
+});
+
+// ---------------------------------------------------------------------------
 
 (async () => {
   let failed = 0;

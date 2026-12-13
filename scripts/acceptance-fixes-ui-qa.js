@@ -70,6 +70,11 @@
 //       the owner
 //   A25 the Routes and Share dialogs stack their title above the description;
 //       Fleet health never words "only the newest jobs were read" as failures
+// Found by the Build 220 RC3 acceptance in the installed app:
+//   A26 Activity never repeats a game's name, keeps each computer's own ID, and
+//       a health alert can be cleared once its computer is healthy again
+//   A27 Computers lists the alerts Activity has about a computer, says when they
+//       could not be read, and never says "No alerts" in either case
 // Set ACCEPTANCE_QA_SHOTS=<dir> to keep screenshots. ANX_QA_APP_ROOT runs
 // these checks against another checkout (used to show they fail before the
 // fixes).
@@ -1059,10 +1064,91 @@ async function main() {
       console.log("PASS A25 dialog titles stack, and job counts say what was read");
     });
 
+    await check("A26", async () => {
+      const result = await page.evaluate(async () => {
+        await refreshMarketplace().catch(() => {});
+        const text = "Hytale Dedicated Server is signed in to your Hytale account.";
+        createNotification({ severity: "success", category: "Marketplace", title: "QA sign-in", message: text, dedupKey: "instance:signed-in:qa" });
+        const stored = () => JSON.parse(window.localStorage.getItem(NOTIFICATIONS_STORAGE_KEY) || "[]");
+        for (let save = 0; save < 3; save += 1) persistNotificationHistory();
+        const node = getSelectedNode();
+        const base = { createdAt: Date.now() - 5 * 86400000, firstSeen: Date.now() - 5 * 86400000, lastSeen: Date.now() - 5 * 86400000, category: "Nodes", severity: "critical", pinned: true, read: false, resolved: false, message: "7 current issues.", actions: [] };
+        // Saved by an earlier launch, then read as the next one does.
+        const left = [
+          { ...base, id: "qa-own", dedupKey: `node-health:${node.id}:Degraded`, title: `${node.displayName} health degraded` },
+          { ...base, id: "qa-older", dedupKey: "node-health:internal reference:Degraded", title: `${node.displayName} health degraded` },
+          { ...base, id: "qa-other", dedupKey: "node-health:vps:Degraded", title: "VPS health degraded" },
+          { ...base, id: "qa-repeated", dedupKey: "instance:signed-in:qa-old", severity: "success", pinned: false, resolved: true, title: "Signed in", message: "Hytale Dedicated Server Dedicated Server Dedicated Server is signed in." },
+        ];
+        window.localStorage.setItem(NOTIFICATIONS_STORAGE_KEY, JSON.stringify([...left, ...stored()]));
+        notificationState.loaded = false;
+        loadNotificationHistory();
+        const find = (id) => notificationState.items.find((item) => item.id === id);
+        const health = { nodeId: node.id, nodeName: node.displayName, cacheKey: "qa-a26", state: "Healthy", categories: [], summary: "No current health issues." };
+        const now = Date.now();
+        syncNodeHealthNotifications({ ...health, updatedAt: now });
+        const early = find("qa-own").resolved;
+        syncNodeHealthNotifications({ ...health, updatedAt: now + 61000 });
+        window.showPage("notifications");
+        renderNotificationCenter();
+        const card = [...document.querySelectorAll(".notification-item")].find((item) => item.textContent.includes(`${node.displayName} health degraded`));
+        const clear = card && [...card.querySelectorAll("button")].find((button) => button.textContent.trim() === "Clear");
+        createNotification({ category: "Nodes", severity: "info", title: "QA one", dedupKey: "qa:agent-device-1111aaaa-2222", relatedNodeId: "agent-device-1111aaaa-2222" });
+        createNotification({ category: "Nodes", severity: "info", title: "QA two", dedupKey: "qa:agent-device-3333bbbb-4444", relatedNodeId: "agent-device-3333bbbb-4444" });
+        return {
+          signIn: notificationState.items.find((item) => item.title === "QA sign-in")?.message,
+          early,
+          own: find("qa-own").resolved, older: find("qa-older").resolved, other: find("qa-other").resolved,
+          ownMessage: find("qa-own").message, repeated: find("qa-repeated").message,
+          clearable: Boolean(clear) && !clear.disabled,
+          ids: notificationState.items.filter((item) => /^QA (one|two)$/.test(item.title)).map((item) => item.relatedNodeId).sort(),
+        };
+      });
+      await shot(page, "a26-activity");
+      assert.strictEqual(result.signIn, "Hytale Dedicated Server is signed in to your Hytale account.", "saved text stays as it was written");
+      assert.strictEqual(result.repeated, "Hytale Dedicated Server is signed in.", "text an older build repeated is repaired");
+      assert.strictEqual(result.early, false, "one good answer does not end an alert");
+      assert.deepStrictEqual([result.own, result.older, result.other], [true, true, false], "only the healthy computer's alerts end");
+      assert.strictEqual(result.ownMessage, "7 current issues. — recovered");
+      assert.strictEqual(result.clearable, true, "an ended alert can be cleared");
+      assert.deepStrictEqual(result.ids, ["agent-device-1111aaaa-2222", "agent-device-3333bbbb-4444"], "each alert keeps its own computer");
+      console.log("PASS A26 Activity keeps names and IDs, and ends old health alerts of a healthy computer");
+    });
+
+    await check("A27", async () => {
+      await app.evaluate(({ ipcMain }) => {
+        globalThis.qaAlerts = { alerts: [
+          { id: "backup", condition: "BACKUP_AGE", severity: "warning", target: "lab/qa-server", title: "Backup age exceeded", message: "Newest backup for qa-server on lab is 100 day(s) old (policy 30 day(s))." },
+          { id: "elsewhere", condition: "BACKUP_AGE", severity: "warning", target: "vps/other", title: "Backup age exceeded", message: "Newest backup for other on vps is 50 day(s) old (policy 30 day(s))." },
+        ] };
+        ipcMain.removeHandler("alerts:list");
+        ipcMain.handle("alerts:list", async () => { if (globalThis.qaAlerts === null) throw new Error("not readable"); return globalThis.qaAlerts; });
+      });
+      const section = () => page.evaluate(() => document.querySelector(".computer-details__alerts")?.innerText || "");
+      // Leaving and opening the page reads the alerts; nothing else is called.
+      const reopen = async () => {
+        await page.evaluate(() => { localStorage.setItem("anxos.computers.viewing.v1", "lab"); window.showPage("dashboard"); window.showPage("nodes"); });
+        await page.waitForTimeout(1500);
+      };
+      await reopen();
+      const listed = await section();
+      await shot(page, "a27-computer-alerts");
+      assert.match(listed, /Newest backup for qa-server on Lab is 100 day\(s\) old/, `the backup alert is listed, with the computer's name (${listed})`);
+      assert.ok(!/No alerts|\bother\b/.test(listed), `and not another computer's (${listed})`);
+      await app.evaluate(() => { globalThis.qaAlerts = { alerts: [] }; });
+      await reopen();
+      assert.match(await section(), /No alerts for this computer/, "none is said once they were read and there are none");
+      await app.evaluate(() => { globalThis.qaAlerts = null; });
+      await reopen();
+      const unread = await section();
+      assert.ok(/could not be checked/.test(unread) && !/No alerts/.test(unread), `an unreadable list is not "none" (${unread})`);
+      console.log("PASS A27 Computers lists its computer's alerts, and never says none when it could not read them");
+    });
+
     const unexpected = errors.filter((message) => !/ResizeObserver loop/.test(message));
     if (unexpected.length) failures.push(`renderer errors: ${unexpected.join(" | ")}`);
     if (failures.length) throw new Error(`${failures.length} check(s) failed:\n  ${failures.join("\n  ")}`);
-    console.log(`Acceptance fixes UI QA: ${only.size || 25} checks passed. Screenshots: ${shotsDir}`);
+    console.log(`Acceptance fixes UI QA: ${only.size || 27} checks passed. Screenshots: ${shotsDir}`);
   } finally {
     await Promise.race([app.close().catch(() => {}), new Promise((resolve) => setTimeout(resolve, 15000))]);
     await agent.stop().catch(() => {});

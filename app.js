@@ -5055,6 +5055,11 @@ function showPage(pageName) {
     loadDurableJobs().catch(() => {});
   }
 
+  // The Computers page lists each computer's alerts too.
+  if (safePageName === "nodes" && !isAppLockedForBackgroundWork()) {
+    loadAlerts({ silent: true }).catch(() => {});
+  }
+
   if (safePageName === "notifications") {
     loadAlerts().catch(() => {});
     syncOperationalNotifications();
@@ -7759,6 +7764,7 @@ async function runAgentControlAction(action, { target = "selected" } = {}) {
     repairAgent: "Repair local Agent",
     checkUpdates: "Check Agent updates",
     updateAgent: isLocalActionTarget ? "Update Local Agent" : "Update Node Agent",
+    updateAllAgents: "Update all Agents",
     installLocalAgent: "Install Local Agent",
     startPairingSession: "Generate Agent pairing code",
     copyPairingCode: "Copy Agent pairing code",
@@ -27943,9 +27949,12 @@ function getFriendlyOperationText(value = "") {
   getMarketplaceTemplates().forEach((template) => {
     const id = String(template?.id || "").trim();
     const displayName = String(template?.displayName || "").trim();
-    if (!id || !displayName || id === displayName) return;
+    if (!id || !displayName || displayName.includes(id)) return;
     const escapedId = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    text = text.replace(new RegExp(`\\b${escapedId}\\b`, "gi"), displayName);
+    // Only the ID as AnxHost writes it, and not as part of a longer one.
+    // "Hytale" in "Hytale Dedicated Server" is already a name: replacing it
+    // too made saved text longer every time it was read or saved.
+    text = text.replace(new RegExp(`(?<![\\w-])${escapedId}(?![\\w-])`, "g"), () => displayName);
   });
   return text
     .replace(/\btemplateId\s*[=:]\s*[a-z0-9._:-]+/gi, "selected template")
@@ -28083,6 +28092,18 @@ function sanitizeNotificationText(value = "", limit = NOTIFICATION_MAX_MESSAGE_L
     .slice(0, limit);
 }
 
+// IDs and keys are matched, never read by people. The friendly text above
+// turned a computer's ID into "internal reference", so every computer had the
+// same one.
+function sanitizeNotificationId(value = "", limit = 220) {
+  return redactOperationText(value).trim().slice(0, limit);
+}
+
+// What older builds made of the two names that contain their own ID.
+function repairRepeatedNames(value = "") {
+  return String(value || "").replace(/\b(Dedicated Server|FXServer)(?: \1)+\b/g, "$1");
+}
+
 function formatFriendlyToastMessage(message, tone = null) {
   const normalizedTone = inferToastTone(message, tone);
   if (!["warning", "error", "critical"].includes(normalizeNotificationSeverity(normalizedTone))) {
@@ -28159,9 +28180,9 @@ function serializeNotification(notification) {
     pinned: notification.pinned === true,
     resolved: notification.resolved !== false,
     occurrenceCount: Math.max(1, Number(notification.occurrenceCount) || 1),
-    relatedOperationId: notification.relatedOperationId ? sanitizeNotificationText(notification.relatedOperationId, 160) : "",
-    relatedInstanceId: notification.relatedInstanceId ? sanitizeNotificationText(notification.relatedInstanceId, 160) : "",
-    relatedNodeId: notification.relatedNodeId ? sanitizeNotificationText(notification.relatedNodeId, 160) : "",
+    relatedOperationId: notification.relatedOperationId ? sanitizeNotificationId(notification.relatedOperationId, 160) : "",
+    relatedInstanceId: notification.relatedInstanceId ? sanitizeNotificationId(notification.relatedInstanceId, 160) : "",
+    relatedNodeId: notification.relatedNodeId ? sanitizeNotificationId(notification.relatedNodeId, 160) : "",
     relatedDiagnosticCode: notification.relatedDiagnosticCode ? sanitizeNotificationText(notification.relatedDiagnosticCode, 80) : "",
     relatedWorkspace: notification.relatedWorkspace ? sanitizeNotificationText(notification.relatedWorkspace, 80) : "",
     technicalDetails: notification.technicalDetails ? sanitizeNotificationText(notification.technicalDetails, 900) : "",
@@ -28198,7 +28219,12 @@ function loadNotificationHistory() {
     notificationState.items = parsed
       .map((entry) => {
         if (!entry?.id || !entry?.title) return null;
-        return serializeNotification(entry);
+        return serializeNotification({
+          ...entry,
+          title: repairRepeatedNames(entry.title),
+          message: repairRepeatedNames(entry.message),
+          occurrences: (Array.isArray(entry.occurrences) ? entry.occurrences : []).map((item) => ({ ...item, message: repairRepeatedNames(item?.message) })),
+        });
       })
       .filter(Boolean)
       .filter((entry) => !isNotificationExpired(entry))
@@ -28290,7 +28316,7 @@ function createNotification(input = {}) {
   const category = normalizeNotificationCategory(input.category || inferNotificationCategoryFromText(`${input.title || ""} ${input.message || ""}`));
   const title = sanitizeNotificationText(input.title || notificationSeverityLabel(severity), 120);
   const message = sanitizeNotificationText(input.message || title, NOTIFICATION_MAX_MESSAGE_LENGTH);
-  const dedupKey = sanitizeNotificationText(input.dedupKey || `${category}:${severity}:${input.eventType || title}:${input.relatedOperationId || input.relatedDiagnosticCode || ""}`, 220);
+  const dedupKey = sanitizeNotificationId(input.dedupKey || `${category}:${severity}:${input.eventType || title}:${input.relatedOperationId || input.relatedDiagnosticCode || ""}`, 220);
   const existing = notificationState.items.find((item) => item.dedupKey === dedupKey && now - Number(item.lastSeen || now) <= NOTIFICATION_DEDUP_WINDOW_MS);
   if (existing) {
     existing.message = message;
@@ -28613,6 +28639,7 @@ async function loadAlerts(options = {}) {
     alertsState.loading = false;
     alertsState.loaded = true;
     renderAlertsPanel();
+    window.AnxHomeDashboard?.renderComputerDetails();
   }
 }
 
@@ -40986,6 +41013,25 @@ function getSharedNodeHealthModel(node = getSelectedNode()) {
   return health;
 }
 
+// Once a computer is healthy again, nothing may go on saying that it isn't: an
+// unresolved critical alert stays pinned and can't be cleared. This also covers
+// alerts from before AnxHost was last closed.
+function resolveNodeHealthNotifications(health) {
+  loadNotificationHistory();
+  const open = notificationState.items.filter((item) => item.resolved === false && (
+    item.dedupKey.startsWith(`node-health:${health.nodeId}:`)
+    // Older builds saved the same words for every computer's ID.
+    || (item.dedupKey.startsWith("node-health:internal reference:") && item.title.startsWith(`${health.nodeName} health `))
+  ));
+  if (!open.length) return;
+  open.forEach((item) => {
+    item.resolved = true;
+    item.message = sanitizeNotificationText(`${stripRecoveredSuffix(item.message)}${RECOVERED_NOTIFICATION_SUFFIX}`, NOTIFICATION_MAX_MESSAGE_LENGTH);
+  });
+  persistNotificationHistory();
+  renderNotificationCenter();
+}
+
 // One alert when a computer's health becomes degraded and one when it has
 // recovered, however often the page is redrawn in between.
 function syncNodeHealthNotifications(health) {
@@ -41019,6 +41065,9 @@ function syncNodeHealthNotifications(health) {
       actions: ["openDiagnostics"],
       resolved: true,
     });
+  }
+  if (["Healthy", "Warning"].includes(normalizeNodeHealthState(health.state)) && nodeHealthStabilizer.isClear(health.cacheKey, health.updatedAt)) {
+    resolveNodeHealthNotifications(health);
   }
 }
 
@@ -52232,6 +52281,9 @@ registerRefreshTask(() => {
 registerRefreshTask(() => {
   if (!shouldSkipNodeScopedPolling() && getActivePageName() === "network") refreshNetworkPage();
 }, 15000);
+registerRefreshTask(() => {
+  if (!shouldSkipNodeScopedPolling() && getActivePageName() === "nodes") loadAlerts({ silent: true }).catch(() => {});
+}, 60000);
 registerRefreshTask(() => {
   // An install in flight owns the download list through its own 1 s poller
   // (progress feedback is the point of that poller); this task resumes

@@ -801,6 +801,18 @@
     return section;
   }
 
+  // Activity's alerts about this computer's backups and servers. Offline and
+  // disk alerts are left out: the live readings on this page already say those.
+  function savedAlertItems(computer) {
+    return safe(() => alertsState.alerts, [])
+      .filter((alert) => String(alert?.target || "").startsWith(`${computer.id}/`))
+      .map((alert) => ({
+        severity: alert.severity === "critical" ? "critical" : "warning",
+        title: alert.title || "Alert",
+        detail: safe(() => nameComputersInAlertText(alert.message), alert.message || ""),
+      }));
+  }
+
   function renderComputerDetails() {
     const panel = document.querySelector("[data-computer-details]");
     if (!panel) return;
@@ -906,7 +918,11 @@
       const alerts = el("section", "computer-details__alerts");
       alerts.append(el("h3", "", "Alerts"));
       const items = Model.buildAttentionItems({ computers: [computer], vitalsById: AnxComputerVitals.all(), now }).filter((item) => item.severity !== "info");
-      if (!items.length) alerts.append(el("p", "home-empty", "No alerts for this computer."));
+      items.push(...savedAlertItems(computer));
+      const known = safe(() => alertsState, null);
+      if (known && !known.loaded) alerts.append(el("p", "home-empty", "Checking for alerts..."));
+      else if (known && known.error) alerts.append(el("p", "home-empty", "Backup and server alerts could not be checked."));
+      else if (!items.length) alerts.append(el("p", "home-empty", "No alerts for this computer."));
       items.forEach((item) => {
         const row = el("div", `home-attention__item home-attention__item--${item.severity}`);
         const text = el("div", "home-attention__text");
@@ -926,7 +942,7 @@
 
     // The graph is the costliest part; skip re-rendering when nothing changed.
     const historyEntry = computer ? AnxComputerVitals.get(computer.id) : null;
-    const signature = [viewing, networkChecks.get(viewing)?.at || 0, networkChecks.get(viewing)?.running ? 1 : 0, historyEntry?.history?.length || 0, historyEntry?.reading?.at || 0, historyEntry?.error || "", computer?.connection || "", fleetState?.checkedAt || "", Math.floor(now / 10000)].join("|");
+    const signature = [viewing, networkChecks.get(viewing)?.at || 0, networkChecks.get(viewing)?.running ? 1 : 0, historyEntry?.history?.length || 0, historyEntry?.reading?.at || 0, historyEntry?.error || "", computer?.connection || "", safe(() => [alertsState.loaded, alertsState.error, ...alertsState.alerts.map((alert) => `${alert.id}:${alert.message}`)].join(","), ""), fleetState?.checkedAt || "", Math.floor(now / 10000)].join("|");
     if (signature === lastGraphSignature && panel.childElementCount) return;
     lastGraphSignature = signature;
     const draft = el("div");

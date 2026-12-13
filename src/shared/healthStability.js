@@ -49,7 +49,7 @@
     const computers = new Map();
 
     function memoryFor(key) {
-      if (!computers.has(key)) computers.set(key, { checks: new Map(), incident: null });
+      if (!computers.has(key)) computers.set(key, { checks: new Map(), incident: null, clearSince: null });
       return computers.get(key);
     }
 
@@ -127,6 +127,8 @@
       const severity = severityOf(state);
       if (severity === null) return null;
       memory.looked = true;
+      if (severity === SEVERITY.Degraded) memory.clearSince = null;
+      else if (memory.clearSince === null) memory.clearSince = now;
       if (severity === SEVERITY.Degraded) {
         if (memory.incident) {
           memory.incident.clearSince = null;
@@ -147,11 +149,18 @@
       return announced ? "recovered" : null;
     }
 
+    // True once a computer has had no problem for as long as a recovery takes,
+    // whether or not a problem was seen since AnxHost started.
+    function isClear(key, now = Date.now()) {
+      const memory = memoryFor(key);
+      return !memory.incident && memory.clearSince !== null && now - memory.clearSince >= limits.incidentRecoveryMs;
+    }
+
     function forget(key) {
       computers.delete(key);
     }
 
-    return { stabilize, trackIncident, forget };
+    return { stabilize, trackIncident, isClear, forget };
   }
 
   return { DEFAULTS, createHealthStabilizer, formatAge, severityOf };
