@@ -142,3 +142,34 @@ after RC2:
 
 `acceptance-fixes-ui-qa` A15 and A23 to A25 fail on RC2's code for issues 1, 2, 4 and 6. Issues 3
 (A25) and 5 are wording.
+
+### Result on RC3, on the owner's PC (2026-12-12)
+
+The owner replied `confirmed` and the Windows prompt was approved at the PC. No server was running on
+this PC. The data was copied first (722 files, all matching).
+
+| Case | Result |
+| --- | --- |
+| RC2 to RC3 | Pass: Setup offers Repair, because both are Build 220. Every step and percentage showed. Last screen: "Build 220 · Helper running" |
+| Data | Pass: no file missing. Only the Agent's process record changed. Same device ID |
+| Program files | 625 of 625 validly signed; the app shows commit `5144d28` |
+| Issue 1, Restore AnxHost Helper | Pass: on Home under "Needs attention". The button started the Helper, and the offer was gone from Home afterwards. The failed Setup was simulated as for RC2 |
+| Issue 2, events that came back as new | Pass: own dates kept, also after another launch |
+| Issues 3 to 6 | Pass: "newest 100 of 278"; no Routing Diagnostics panel; "one computer or several"; the Routes and Share titles are above their text |
+
+Every page was opened again, plus Task details, Maintenance, Settings > Updates, Anx Workspace and the
+Blueprint editor (read-only for Anxlab and the VPS). Found, and fixed after RC3:
+
+1. Activity repeated words: "Hytale Dedicated Server Dedicated Server Dedicated Server ... is signed in".
+   Cleaning a text replaced a game's ID by its name, also inside that name, each time it was saved or
+   read. Nine games' names contain their own ID and grew like this. Saved text is repaired.
+2. "Anxlab health degraded" stayed critical, pinned and impossible to clear long after Anxlab was healthy.
+   Nothing ended the alert. It now ends after a minute without a problem, also one from an earlier launch.
+3. Computers said "No alerts for this computer" for Anxlab, while Activity had one about its backups.
+4. Task details called one task "Agent updateAllAgents".
+
+While fixing 1 and 2: alerts saved "internal reference" instead of a computer's ID, so two computers'
+alerts could be merged into one. IDs are now kept.
+
+`shell-fixes-smoke` S13, `node-health-stability-smoke` A10 and B7, and `acceptance-fixes-ui-qa` A26 and
+A27 fail on RC3's code for issues 1 to 3. Issue 4 is wording.

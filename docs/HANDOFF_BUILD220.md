@@ -239,5 +239,11 @@ The owner approved the push and RC3 on 2026-12-12 (no publishing).
 - CI's package check: 0 unresolved requires in the AppImage, the `.deb` and the Windows app.
 - Files: `artifacts/build220-rc3-run49060126170` in this worktree (ignored by Git).
 
-**Next gate:** the owner's `confirmed` to install RC3 over the app on this PC. Then acceptance
-again, including the six fixes in the installed app.
+**Installed on the owner's PC** on 2026-12-12 (`confirmed`). The update, the data and all six RC2 fixes
+passed. Using the app found four more issues (three defects and one label), fixed in local commits after
+RC3: repeated words in Activity, health alerts that never ended, "No alerts" on Computers while Activity
+had one, and a raw task name. RC3 is therefore not for publication. Details:
+`docs/anxhost/UPGRADE_ACCEPTANCE_220.md`, "Result on RC3". Validation of the fixes: `rc:validate` 459 of 459 and `qa:release` 162 of 162 (a first `rc:validate` run found that the new alert read hid a failed Refresh on Computers; corrected before the full rerun).
+
+**Next gate:** approval to push the local commits to `dev` and build a signed RC4 (no publishing). Then
+a new `confirmed` to install it, and acceptance again.

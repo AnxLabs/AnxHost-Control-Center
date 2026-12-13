@@ -1857,6 +1857,27 @@ Use this section to accumulate verified project knowledge over time. Add entries
   - Something copied from a log needs the log's time, and a record that it was already shown.
   - When two conditions control one element, combine them in one place.
 
+### 2026-12-12 — Build 220 RC3 acceptance: text that grew, and alerts that never ended
+
+- **Problem:** Activity said "Hytale Dedicated Server Dedicated Server Dedicated Server". Old "health
+  degraded" alerts stayed critical and could not be cleared. Computers said "No alerts" while
+  Activity showed one for that computer.
+- **Cause:**
+  - The text cleaner replaced a template's ID by its name in any case, so also inside the name. It runs
+    on create, save and load. The suites replaced it with a stand-in that returns its input.
+  - It also cleaned IDs: every computer's became "internal reference".
+  - A recovery created a second alert, and nothing ended the first. The open problem was only in memory,
+    so after a restart nothing could.
+  - The page looked at live readings only, and claimed more than it had looked at.
+- **Resolution:** The cleaner replaces only exact IDs, and IDs are never cleaned. A computer that has been
+  healthy for a minute ends its open alerts. Computers lists the saved alerts and says when it can't read
+  them. `shell-fixes-smoke` S13, `node-health-stability-smoke` A10 and B7, `acceptance-fixes-ui-qa` A26, A27.
+- **Lesson:**
+  - A cleaner that runs on every save must give the same text the second time. Test it twice with the real data.
+  - Text for people and IDs for matching need different functions.
+  - Whatever opens an alert must be able to end it after a restart.
+  - "None" is a claim about every source. Name the ones that were read.
+
 ## Future Improvements
 
 Keep optional ideas separate from active work. An item in this list is not authorization to implement it.
