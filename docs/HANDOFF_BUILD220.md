@@ -279,5 +279,26 @@ Fixes 2 and 4 were incomplete: health alerts ended only once Computers had been 
 actions showed an internal name. Both are fixed in local commits after RC4, so RC4 is not for publication.
 Details: `docs/anxhost/UPGRADE_ACCEPTANCE_220.md`, "Result on RC4". Validation of the fixes: `rc:validate` 459 of 459 and `qa:release` 162 of 162 (a first `qa:release` run stopped at the new check A28, which read a state left by an earlier check; corrected before the full rerun).
 
-**Next gate:** approval to push the local commits to `dev` and build a signed RC5 (no publishing). Then a new
-`confirmed` to install it, and acceptance again.
+The owner approved the push and RC5 on 2026-12-13 (no publishing), and set the pace rules in `AGENTS.md`,
+"Development Pace".
+
+## RC5 (signed): run 49173520552, commit `99802c9f`
+
+`dev` was fast-forwarded `011e3802..99802c9f` (3 commits). All jobs green, publish skipped; RC validation
+459 of 459 on Linux.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `AnxOS-Control-Center-Setup-2.1-build220.exe` (441,724,304 bytes) | `70934c1e52b8ce3f2e0f7977542a24a6592f52c0efbc63fed4844685118d60ca` |
+| `AnxOS-Control-Center-2.1-build220-portable.exe` (439,970,120 bytes) | `09ac88289db1fa28dc6c3bb6958eeab39d7a9aa89ed63ee90d94d50505f0d9da` |
+| `AnxOS-Control-Center-2.1-build220.deb` | `0f95db3e07c37f4ead8c4e1ca217f3a6f5e2a512e615b5f501e727e215c92269` |
+| `AnxOS-Control-Center-2.1-build220.AppImage` | `60a186f5222ad3002b6a47a2038bf4c6d3910c6585e0c8b12685d48e312fc334` |
+| `AnxOS-Agent-2.1-build220.deb` | `c711a5351fe0dcf701ae324b5cc043f522c2a16bbe2b26c7db2dafbe6e74db88` |
+
+- Authenticode Valid and timestamped, with the same certificate as RC4 (not revoked on 2026-12-13). Manifests match.
+- Compared with RC4 in the Linux `.deb`: only `app.js` and the build stamp differ, and `app.js` matches the
+  commit. In the Agent package only `agent-release.json` differs.
+- Files: `artifacts/build220-rc5-run49173520552` in this worktree (ignored by Git).
+
+**Next gate:** `confirmed` to install RC5 over RC4 on the owner's PC. Then check the installation, the data and the
+two finished fixes. Publishing needs `🚀 publish`.
