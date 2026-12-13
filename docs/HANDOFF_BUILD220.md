@@ -214,5 +214,30 @@ fixed locally, with checks that fail on RC2's code. Details: `docs/anxhost/UPGRA
   now waits for the second read. In 5 alternating A2-only runs the fixed code passed 5 of 5 and
   RC2's code 3 of 5 (its two failures were a page reload timing out).
 
-**Next gate:** the owner's approval to push the fixes to `dev` and build a signed RC3 (no
-publishing). Then acceptance again, with a new `confirmed` before any install.
+The owner approved the push and RC3 on 2026-12-12 (no publishing).
+
+## RC3 (signed): run 49060126170, commit `5144d280`
+
+`dev` was fast-forwarded `71369e2d..5144d280` (4 commits) and built by `windows-release.yml`
+(publish skipped, nothing released). All jobs green; RC validation 459 of 459 on Linux.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `AnxOS-Control-Center-Setup-2.1-build220.exe` (441,722,920 bytes) | `ec145839bbacef8a887c409eaaf713ac10f628526b344089d8d5449ca3c2c306` |
+| `AnxOS-Control-Center-2.1-build220-portable.exe` (439,968,712 bytes) | `3e74b0a97b6366cedcac705de057db7ae3b391b20af14ef79f2a1d412d798fab` |
+| `AnxOS-Control-Center-2.1-build220.deb` | `3b533abd537e577432cb6401de207d9653936770885b834ac3151550b0dbcb65` |
+| `AnxOS-Control-Center-2.1-build220.AppImage` | `d22b397a6978025a8226b0204364cff1b6653c1112ec28303a1666111c846396` |
+| `AnxOS-Agent-2.1-build220.deb` | `572c482dffdce0e923bc326e3bd6842a72e1d2b3be8430a1ded913dc1dc1e4c8` |
+
+- Setup and portable: Authenticode Valid, timestamped, same signer and chain as RC2
+  (online revocation check). `latest.yml`, `latest-linux.yml` and the Agent's `.sha256` match.
+- Compared with RC2 in the Linux `.deb`: of 2,732 packed app files, only the five fixed ones
+  (`app.js`, `index.html`, `homeDashboard.js`, `fleetHealth.js`, `blueprintsPage.js`) and the build
+  stamp differ, and the five match the commit. In the Agent package only `agent-release.json`
+  differs. `windows/setup` did not change. RC2's results for the Agent, and for updating, therefore
+  still describe the same code, but not the same files.
+- CI's package check: 0 unresolved requires in the AppImage, the `.deb` and the Windows app.
+- Files: `artifacts/build220-rc3-run49060126170` in this worktree (ignored by Git).
+
+**Next gate:** the owner's `confirmed` to install RC3 over the app on this PC. Then acceptance
+again, including the six fixes in the installed app.
