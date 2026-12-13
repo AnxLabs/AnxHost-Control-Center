@@ -245,5 +245,34 @@ RC3: repeated words in Activity, health alerts that never ended, "No alerts" on 
 had one, and a raw task name. RC3 is therefore not for publication. Details:
 `docs/anxhost/UPGRADE_ACCEPTANCE_220.md`, "Result on RC3". Validation of the fixes: `rc:validate` 459 of 459 and `qa:release` 162 of 162 (a first `rc:validate` run found that the new alert read hid a failed Refresh on Computers; corrected before the full rerun).
 
-**Next gate:** approval to push the local commits to `dev` and build a signed RC4 (no publishing). Then
-a new `confirmed` to install it, and acceptance again.
+The owner approved the push and RC4 on 2026-12-13 (no publishing).
+
+## RC4 (signed): run 49149493149, commit `011e3802`
+
+`dev` was fast-forwarded `5144d280..011e3802` (3 commits) and built by `windows-release.yml`
+(publish skipped, nothing released). All jobs green; RC validation 459 of 459 on Linux.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `AnxOS-Control-Center-Setup-2.1-build220.exe` (441,722,648 bytes) | `283fc365b66a9f566d94c53884d60eeb5c4e2c9f04bc0b2e3151fa548d4d02d9` |
+| `AnxOS-Control-Center-2.1-build220-portable.exe` (439,968,488 bytes) | `94dc3125716d322c9e4ad70296d2e8330b5a6657bd0bb8183c1c751da8fd2161` |
+| `AnxOS-Control-Center-2.1-build220.deb` | `0d7ba688d7d7ffb3d65ff414de0ec0c03f15eb1a297919e6b512fbb87ac13278` |
+| `AnxOS-Control-Center-2.1-build220.AppImage` | `7280171880a6e8343cd028f6e0443d950f798a3584f322f000adee8b000a7245` |
+| `AnxOS-Agent-2.1-build220.deb` | `bc6ab4226b30eb3859e32792f82cccab4a099ee242b8f5c41fddce81af074879` |
+
+- Setup and portable: Authenticode Valid, timestamped, same signer and root as RC3. Microsoft's signing
+  service used another issuing CA this time (AOC CA 03, not EOC CA 03). CI verified 92 programs and 652
+  files. `latest.yml`, `latest-linux.yml` and the Agent's `.sha256` match.
+- Revocation: the signer is not on Microsoft's list of 2026-12-13 (checked with OpenSSL). Windows' own
+  online check could not answer on the owner's PC: IPv6 connections time out there, so WinHTTP times out
+  for every address tried. It is the PC's network, not the file. RC3 passed the same check, probably from
+  a cached list.
+- Compared with RC3 in the Linux `.deb`: of 2,732 packed app files, only the three fixed ones (`app.js`,
+  `homeDashboard.js`, `healthStability.js`) and the build stamp differ, and the three match the commit.
+  In the Agent package `agent-release.json` and its copy of `healthStability.js` differ; nothing in
+  `agent/src` uses that file. `windows/setup` did not change.
+- CI's package check: 0 unresolved requires in the AppImage, the `.deb` and the Windows app.
+- Files: `artifacts/build220-rc4-run49149493149` in this worktree (ignored by Git).
+
+**Next gate:** `confirmed` to install RC4 over RC3 on the owner's PC, then acceptance again, including
+the four fixes in the installed app. Publishing needs `🚀 publish`.
