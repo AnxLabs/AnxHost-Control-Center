@@ -75,6 +75,9 @@
 //       a health alert can be cleared once its computer is healthy again
 //   A27 Computers lists the alerts Activity has about a computer, says when they
 //       could not be read, and never says "No alerts" in either case
+// Found by the Build 220 RC4 acceptance in the installed app:
+//   A28 Activity ends an old health alert without Computers being opened, and
+//       every Agent task has a readable title, also one saved by an older build
 // Set ACCEPTANCE_QA_SHOTS=<dir> to keep screenshots. ANX_QA_APP_ROOT runs
 // these checks against another checkout (used to show they fail before the
 // fixes).
@@ -1145,10 +1148,57 @@ async function main() {
       console.log("PASS A27 Computers lists its computer's alerts, and never says none when it could not read them");
     });
 
+    await check("A28", async () => {
+      await page.evaluate(async () => { window.showPage("dashboard"); await selectNode("lab"); });
+      await page.evaluate(() => {
+        const node = getSelectedNode();
+        const at = Date.now() - 5 * 86400000;
+        const saved = (id, title, extra = {}) => ({ id, createdAt: at, firstSeen: at, lastSeen: at, category: "Agent", severity: "success", pinned: false, read: false, resolved: true, message: "Agent operation completed.", actions: [], dedupKey: `qa-a28:${id}`, title, ...extra });
+        window.localStorage.setItem(NOTIFICATIONS_STORAGE_KEY, JSON.stringify([
+          saved("qa28-health", `${node.displayName} health degraded`, { category: "Nodes", severity: "critical", pinned: true, resolved: false, dedupKey: `node-health:${node.id}:Degraded`, message: "7 current issues." }),
+          saved("qa28-raw", "Agent updateAllAgents completed"),
+        ]));
+        notificationState.loaded = false;
+        loadNotificationHistory();
+        window.localStorage.setItem(OPERATIONS_STORAGE_KEY, JSON.stringify([{ id: "qa28-task", type: "Agent", title: "Agent verifyRemoteControl", target: "Lab", status: "completed", step: "Agent operation completed.", startedAt: at, updatedAt: at, completedAt: at, logs: [] }]));
+        operationsState.items.clear();
+        operationsState.loaded = false;
+        loadOperationHistory();
+        nodeHealthStabilizer.forget(getNodeHealthCacheKey(node)); // as after a launch
+        window.showPage("notifications");
+        renderNotificationCenter();
+      });
+      const alert = () => page.evaluate(() => {
+        const card = [...document.querySelectorAll(".notification-item")].find((item) => /health degraded/.test(item.textContent));
+        const clear = card && [...card.querySelectorAll("button")].find((button) => button.textContent.trim() === "Clear");
+        return { page: getActivePageName(), text: card?.innerText || "", clearable: Boolean(clear) && !clear.disabled, health: nodeHealthState?.state, problems: (nodeHealthState?.categories || []).filter((category) => category.state === "Degraded").map((category) => `${category.id}: ${category.evidence}`) };
+      });
+      // Only Activity's own refresh may end it. The minute is skipped by moving the clock.
+      await page.waitForTimeout(6500);
+      const before = await alert();
+      await page.evaluate(() => { const real = Date.now.bind(Date); window.qaRealNow = Date.now; Date.now = () => real() + 61000; });
+      await page.waitForTimeout(7000);
+      const after = await alert();
+      await shot(page, "a28-activity");
+      const titles = await page.evaluate(async () => {
+        Date.now = window.qaRealNow;
+        const raw = notificationState.items.find((item) => item.id === "qa28-raw")?.title;
+        await runAgentControlAction("copyId").catch(() => {});
+        return { raw, saved: operationsState.items.get("qa28-task")?.title, started: [...operationsState.items.values()].filter((item) => item.id !== "qa28-task" && item.type === "Agent").map((item) => item.title) };
+      });
+      assert.ok(["Healthy", "Warning"].includes(before.health), `the test computer is healthy (${before.health}; ${before.problems.join(" | ")})`);
+      assert.deepStrictEqual([before.page, before.clearable], ["notifications", false], "the alert is still open at first");
+      assert.ok(after.page === "notifications" && /recovered/.test(after.text) && after.clearable, `and has ended while Activity stayed open (${after.text})`);
+      assert.strictEqual(titles.raw, "Update all Agents completed");
+      assert.strictEqual(titles.saved, "Verify Agent access");
+      assert.ok(titles.started.includes("Copy Agent ID"), `a new task has a readable title (${titles.started.join(", ")})`);
+      console.log("PASS A28 Activity ends old health alerts by itself, and Agent tasks have readable titles");
+    });
+
     const unexpected = errors.filter((message) => !/ResizeObserver loop/.test(message));
     if (unexpected.length) failures.push(`renderer errors: ${unexpected.join(" | ")}`);
     if (failures.length) throw new Error(`${failures.length} check(s) failed:\n  ${failures.join("\n  ")}`);
-    console.log(`Acceptance fixes UI QA: ${only.size || 27} checks passed. Screenshots: ${shotsDir}`);
+    console.log(`Acceptance fixes UI QA: ${only.size || 28} checks passed. Screenshots: ${shotsDir}`);
   } finally {
     await Promise.race([app.close().catch(() => {}), new Promise((resolve) => setTimeout(resolve, 15000))]);
     await agent.stop().catch(() => {});

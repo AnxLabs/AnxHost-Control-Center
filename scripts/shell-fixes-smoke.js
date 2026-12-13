@@ -912,6 +912,28 @@ check("S13", "a game's name is never repeated, and two computers never share an 
   assert.ok(!/hunter2/.test(context.cleanId("toast:error:password=hunter2")), "a key is still redacted");
 });
 
+check("S14", "every Agent button names its task in plain words", () => {
+  const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+  const buttons = [...new Set([...`${html}\n${appSource}`.matchAll(/data-agent-control-action="([A-Za-z]+)"/g)].map((match) => match[1]))]
+    .filter((action) => action !== "refresh"); // Refresh starts no task.
+  assert.ok(buttons.length > 25, `found the Agent buttons (${buttons.length})`);
+  const context = {};
+  vm.createContext(context);
+  vm.runInContext(`
+    ${extractFunction("getAgentOperationLabel", { optional: true })}
+    ${extractFunction("repairAgentOperationTitle", { optional: true })}
+    this.label = typeof getAgentOperationLabel === "function" ? getAgentOperationLabel : () => "";
+    this.repair = typeof repairAgentOperationTitle === "function" ? repairAgentOperationTitle : (value) => value;
+  `, context, { filename: "app.js (extracted)" });
+  for (const local of [true, false]) {
+    assert.deepStrictEqual(buttons.filter((action) => !context.label(action, { local })), [], "buttons without a name");
+  }
+  assert.ok(!/title: [^\n]*`Agent \$\{action\}`/.test(appSource), "an action's internal name is never a title");
+  assert.strictEqual(context.repair("Agent updateAllAgents completed"), "Update all Agents completed", "a saved title is repaired");
+  assert.strictEqual(context.repair("Agent verifyRemoteControl"), "Verify Agent access");
+  for (const kept of ["Agent iPhone connected", "Agent request timed out", "Update Node Agent failed"]) assert.strictEqual(context.repair(kept), kept);
+});
+
 // ---------------------------------------------------------------------------
 
 (async () => {

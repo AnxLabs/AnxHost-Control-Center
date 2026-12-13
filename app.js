@@ -4773,7 +4773,7 @@ function syncPagePollingForVisibility() {
 
   const page = getActivePageName();
   if (page === "agent-control") startAgentControlPolling();
-  if (page === "nodes") startNodeRefreshPolling();
+  if (page === "nodes" || page === "notifications") startNodeRefreshPolling();
   if (page === "docker") startDockerPagePolling();
   if (page === "instances") {
     startInstancesPagePolling();
@@ -4972,6 +4972,11 @@ function showPage(pageName) {
     refreshFleetSummary();
     startNodeRefreshPolling();
     refreshServerUpdates();
+  } else if (safePageName === "notifications") {
+    // Activity shows alerts about a computer's health. They end only when its
+    // health is checked again, so that can't wait for Computers to be opened.
+    refreshNodes();
+    startNodeRefreshPolling();
   } else {
     stopNodeRefreshPolling();
   }
@@ -7688,6 +7693,52 @@ function stopAgentControlPolling() {
   agentControlPollTimer = null;
 }
 
+// Every Agent button needs a name here: it becomes the task's title in Activity.
+function getAgentOperationLabel(action, { local = true } = {}) {
+  return {
+    reconnect: "Reconnect Agent",
+    repairAgent: "Repair local Agent",
+    checkUpdates: "Check Agent updates",
+    updateAgent: local ? "Update Local Agent" : "Update Node Agent",
+    updateAllAgents: "Update all Agents",
+    installLocalAgent: "Install Local Agent",
+    startPairingSession: "Generate Agent pairing code",
+    copyPairingCode: "Copy Agent pairing code",
+    generateToken: "Generate Agent token",
+    copyToken: "Copy Agent token",
+    learnLocalAgent: "Learn about Local Agent",
+    useRemoteAgent: "Use Remote Agent",
+    rotateToken: "Rotate Agent token",
+    completeSetup: "Complete Agent setup",
+    saveConfig: "Save Agent configuration",
+    reloadConfig: "Reload Agent configuration",
+    restoreConfig: "Restore Agent configuration",
+    resetConfig: "Reset Agent configuration",
+    runDiagnostics: "Run Agent diagnostics",
+    refreshLogs: "Refresh Agent logs",
+    start: local ? "Start local Agent" : "Start node Agent",
+    stop: local ? "Stop local Agent" : "Stop node Agent",
+    restart: local ? "Restart local Agent" : "Restart node Agent",
+    forceRestart: "Force restart local Agent",
+    installService: "Install Agent service",
+    uninstallService: "Uninstall Agent service",
+    stopOldLocalAgentAndRepair: "Stop Old Local Agent and Repair",
+    verifyRemoteControl: "Verify Agent access",
+    copyUrl: "Copy Agent URL",
+    copyId: "Copy Agent ID",
+    mintUiBootstrapCode: "Generate browser code",
+    openLogs: "Open Agent logs folder",
+    openDataFolder: "Open Agent data folder",
+    enableAutoStart: "Turn on Agent auto start",
+    disableAutoStart: "Turn off Agent auto start",
+  }[action] || "";
+}
+
+// Older builds saved "Agent updateAllAgents" for an action without a name.
+function repairAgentOperationTitle(title = "") {
+  return String(title || "").replace(/^Agent ([a-z]+[A-Z]\w*)\b/, (text, action) => getAgentOperationLabel(action) || text);
+}
+
 // target "local": this PC's Agent, whichever computer is selected.
 async function runAgentControlAction(action, { target = "selected" } = {}) {
   const api = getDesktopApiState().api?.agentControl;
@@ -7759,38 +7810,9 @@ async function runAgentControlAction(action, { target = "selected" } = {}) {
   }
   agentControlBusy = true; renderAgentControlState();
   const context = { selectedNodeId: getSelectedNodeId() };
-  const agentOperationLabels = {
-    reconnect: "Reconnect Agent",
-    repairAgent: "Repair local Agent",
-    checkUpdates: "Check Agent updates",
-    updateAgent: isLocalActionTarget ? "Update Local Agent" : "Update Node Agent",
-    updateAllAgents: "Update all Agents",
-    installLocalAgent: "Install Local Agent",
-    startPairingSession: "Generate Agent pairing code",
-    copyPairingCode: "Copy Agent pairing code",
-    generateToken: "Generate Agent token",
-    copyToken: "Copy Agent token",
-    learnLocalAgent: "Learn about Local Agent",
-    useRemoteAgent: "Use Remote Agent",
-    rotateToken: "Rotate Agent token",
-    completeSetup: "Complete Agent setup",
-    saveConfig: "Save Agent configuration",
-    reloadConfig: "Reload Agent configuration",
-    restoreConfig: "Restore Agent configuration",
-    resetConfig: "Reset Agent configuration",
-    runDiagnostics: "Run Agent diagnostics",
-    refreshLogs: "Refresh Agent logs",
-    start: isLocalActionTarget ? "Start local Agent" : "Start node Agent",
-    stop: isLocalActionTarget ? "Stop local Agent" : "Stop node Agent",
-    restart: isLocalActionTarget ? "Restart local Agent" : "Restart node Agent",
-    forceRestart: "Force restart local Agent",
-    installService: "Install Agent service",
-    uninstallService: "Uninstall Agent service",
-    stopOldLocalAgentAndRepair: "Stop Old Local Agent and Repair",
-  };
   const operationId = startOperation({
     type: "Agent",
-    title: agentOperationLabels[action] || `Agent ${action}`,
+    title: getAgentOperationLabel(action, { local: isLocalActionTarget }) || "Agent task",
     target: actionTarget?.identity?.hostname || actionTarget?.displayName || actionTarget?.name || "Local Agent",
     step: "Request sent to Agent Control.",
   });
@@ -28010,7 +28032,7 @@ function loadOperationHistory({ recoverInterrupted = true } = {}) {
       const operation = {
         id: String(entry.id),
         type: redactOperationText(entry.type || "Operation"),
-        title: redactOperationText(entry.title),
+        title: repairAgentOperationTitle(redactOperationText(entry.title)),
         target: redactOperationText(entry.target || ""),
         status: normalizeOperationStatus(entry.status),
         step: redactOperationText(entry.step || ""),
@@ -28221,7 +28243,7 @@ function loadNotificationHistory() {
         if (!entry?.id || !entry?.title) return null;
         return serializeNotification({
           ...entry,
-          title: repairRepeatedNames(entry.title),
+          title: repairAgentOperationTitle(repairRepeatedNames(entry.title)),
           message: repairRepeatedNames(entry.message),
           occurrences: (Array.isArray(entry.occurrences) ? entry.occurrences : []).map((item) => ({ ...item, message: repairRepeatedNames(item?.message) })),
         });
@@ -42698,7 +42720,7 @@ async function refreshNodes(options = {}) {
 function startNodeRefreshPolling() {
   if (nodeRefreshTimer || document.hidden) return;
   nodeRefreshTimer = window.setInterval(() => {
-    if (getActivePageName() !== "nodes" || document.hidden || isAppLockedForBackgroundWork()) {
+    if (!["nodes", "notifications"].includes(getActivePageName()) || document.hidden || isAppLockedForBackgroundWork()) {
       return;
     }
     refreshNodes();
