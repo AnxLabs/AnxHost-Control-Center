@@ -1878,6 +1878,22 @@ Use this section to accumulate verified project knowledge over time. Add entries
   - Whatever opens an alert must be able to end it after a restart.
   - "None" is a claim about every source. Name the ones that were read.
 
+### 2026-12-13 — Build 220 RC4 acceptance: two fixes that covered only the case in the report
+
+- **Problem:** Two of RC3's four fixes were incomplete in the installed RC4. Old health alerts ended only after
+  Computers had been opened, not while Activity, the page that shows them, was open. And "Agent
+  updateAllAgents" had a name, but eight other Agent actions still showed their internal one.
+- **Cause:**
+  - The check called the function that ends an alert. It never asked which page calls that function.
+  - The missing name was added to the list. The fallback that prints an internal name was left in place, and no
+    check compared the list with the buttons.
+- **Resolution:** Activity checks health itself while it is open. Every Agent button has a name, the fallback is a
+  neutral text, and saved titles are repaired. `shell-fixes-smoke` S14, `acceptance-fixes-ui-qa` A28.
+- **Lesson:**
+  - Test a fix from the page where the problem was seen, with no other page opened and nothing called by hand.
+  - When one entry is missing from a list, check the whole list against what uses it, and remove the fallback
+    that showed the mistake to the user.
+
 ## Future Improvements
 
 Keep optional ideas separate from active work. An item in this list is not authorization to implement it.

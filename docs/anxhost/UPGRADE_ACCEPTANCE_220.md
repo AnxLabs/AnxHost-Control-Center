@@ -173,3 +173,26 @@ alerts could be merged into one. IDs are now kept.
 
 `shell-fixes-smoke` S13, `node-health-stability-smoke` A10 and B7, and `acceptance-fixes-ui-qa` A26 and
 A27 fail on RC3's code for issues 1 to 3. Issue 4 is wording.
+
+### Result on RC4, on the owner's PC (2026-12-13)
+
+The owner replied `confirmed`. No server was running on this PC. The data was copied first (722 files, all
+matching), and also the app's saved Activity history.
+
+| Case | Result |
+| --- | --- |
+| RC3 to RC4 | Pass: Setup offers Repair, because both are Build 220. Last screen: "Build 220 · Helper running" |
+| Data | Pass: no file missing. Only the Agent's process record changed. Same device ID, still signed in |
+| Program files | 625 of 625 validly signed; the app shows commit `011e380` |
+| Issue 1, repeated words | Pass: the saved Hytale line is repaired. It still says "your Hytale Dedicated Server account", which the older build wrote; new lines say "your Hytale account" |
+| Issue 2, alerts that never ended | **In part:** all twelve "Anxlab health degraded" alerts ended and can be cleared, but only after Computers had been opened. With Activity open they stayed for over two minutes |
+| Issue 3, "No alerts" on Computers | Pass: Anxlab's backup alert is listed |
+| Issue 4, raw task name | **In part:** "Update all Agents" has a name, but eight other actions did not, among them the Verify Access button ("Agent verifyRemoteControl"). Titles saved earlier kept the raw name |
+
+Every page was opened again (read-only for Anxlab and the VPS), also Task details, Maintenance, Settings >
+Updates and About, Anx Workspace, the Blueprint editor and the Share dialog. The Routes dialog was not opened
+again; its code did not change. No other issue was found.
+
+Fixed after RC4: Activity checks a computer's health itself while it is open. Every Agent button has a task
+name, and saved titles are repaired. `shell-fixes-smoke` S14 and `acceptance-fixes-ui-qa` A28 fail on RC4's
+code.

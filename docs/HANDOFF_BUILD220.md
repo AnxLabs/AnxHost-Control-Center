@@ -274,5 +274,10 @@ The owner approved the push and RC4 on 2026-12-13 (no publishing).
 - CI's package check: 0 unresolved requires in the AppImage, the `.deb` and the Windows app.
 - Files: `artifacts/build220-rc4-run49149493149` in this worktree (ignored by Git).
 
-**Next gate:** `confirmed` to install RC4 over RC3 on the owner's PC, then acceptance again, including
-the four fixes in the installed app. Publishing needs `🚀 publish`.
+**Installed on the owner's PC** on 2026-12-13 (`confirmed`). The update, the data and fixes 1 and 3 passed.
+Fixes 2 and 4 were incomplete: health alerts ended only once Computers had been opened, and eight more Agent
+actions showed an internal name. Both are fixed in local commits after RC4, so RC4 is not for publication.
+Details: `docs/anxhost/UPGRADE_ACCEPTANCE_220.md`, "Result on RC4". Validation of the fixes: `rc:validate` 459 of 459 and `qa:release` 162 of 162 (a first `qa:release` run stopped at the new check A28, which read a state left by an earlier check; corrected before the full rerun).
+
+**Next gate:** approval to push the local commits to `dev` and build a signed RC5 (no publishing). Then a new
+`confirmed` to install it, and acceptance again.
