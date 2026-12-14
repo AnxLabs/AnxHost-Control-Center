@@ -36,6 +36,7 @@ Build 220 is about running more than one computer. See at a glance which ones ne
 - Servers of one Blueprint on different computers aren't connected to each other automatically.
 - Updating from Build 219 can't confirm every save: that version counts a server it had to close as stopped. Setup tells you to check.
 - Agent updates from this app are for Linux computers.
+- Blueprints across several computers, Compare with Blueprint and guided Agent updates were tested with isolated test Agents, not yet on several real computers. Start with something you can afford to redo.
 - See `docs/KNOWN_LIMITATIONS.md` for the full list.
 
 ## QA

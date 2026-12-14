@@ -196,3 +196,21 @@ again; its code did not change. No other issue was found.
 Fixed after RC4: Activity checks a computer's health itself while it is open. Every Agent button has a task
 name, and saved titles are repaired. `shell-fixes-smoke` S14 and `acceptance-fixes-ui-qa` A28 fail on RC4's
 code.
+
+### Result on RC5, on the owner's PC (2026-12-13)
+
+The owner replied `confirmed`. No server was running on this PC. The data was copied first (729 files, all
+matching).
+
+| Case | Result |
+| --- | --- |
+| RC4 to RC5 | Pass: Repair. Last screen: "Build 220 · Helper running" |
+| Data | Pass: no file missing. Before the app was opened only the Agent's process record had changed. Still signed in |
+| Program files | 626 of 626 executables and PowerShell scripts validly signed. The app's own files match commit `99802c9f`, apart from line endings, `package.json` (rewritten by the packager) and the build stamp |
+| Agent and Helper | Agent 2.1-build220 answers; the Helper's task is running, with no time limit and 3 restarts |
+| Task names | Pass: saved titles are repaired ("Update all Agents", "Verify Agent access") |
+| Old health alerts | Pass on the installed package in an isolated profile (A28). On the owner's data RC4 had already ended them all; they stayed ended, and the VPS's real outage stayed open |
+
+Opened again: Home, My Servers, Computers, Agent & connection, Network, Backups, Blueprints, Activity, Task details,
+Settings and About. The only errors in the app's log were for the VPS, which is offline. The other pages and dialogs
+were not opened again; only `app.js` changed since RC4.

@@ -30,6 +30,9 @@ These limitations are acceptable for Private Alpha if they are clearly communica
 
 ## Build 220
 
+- **Not tested on several real computers yet:** Blueprints across computers, Compare
+  with Blueprint and guided Agent updates. They were tested with isolated test Agents
+  and stand-in servers. Backlog: ANXH-BL-16.
 - **Blueprint servers on different computers are not connected to each other.**
   The order between them is kept across computers, but AnxHost doesn't set up
   addresses, tunnels or firewall rules between them.

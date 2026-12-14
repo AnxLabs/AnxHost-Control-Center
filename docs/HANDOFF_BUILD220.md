@@ -300,5 +300,9 @@ The owner approved the push and RC5 on 2026-12-13 (no publishing), and set the p
   commit. In the Agent package only `agent-release.json` differs.
 - Files: `artifacts/build220-rc5-run49173520552` in this worktree (ignored by Git).
 
-**Next gate:** `confirmed` to install RC5 over RC4 on the owner's PC. Then check the installation, the data and the
-two finished fixes. Publishing needs `🚀 publish`.
+The owner replied `confirmed`, and RC5 replaced RC4 on the owner's PC the same day: pass, no release blocker found.
+Details: `docs/anxhost/UPGRADE_ACCEPTANCE_220.md`, "Result on RC5". After it, the release notes and
+`docs/KNOWN_LIMITATIONS.md` say which fleet features have only been tested with isolated Agents.
+
+**Next gate:** `🚀 publish`. Push `dev`, then tag `v2.1-build220` on the records commit, so the GitHub release gets the
+corrected notes. Only Markdown differs from the accepted commit `99802c9f`. The tag run builds and signs again.
