@@ -306,3 +306,28 @@ Details: `docs/anxhost/UPGRADE_ACCEPTANCE_220.md`, "Result on RC5". After it, th
 
 **Next gate:** `🚀 publish`. Push `dev`, then tag `v2.1-build220` on the records commit, so the GitHub release gets the
 corrected notes. Only Markdown differs from the accepted commit `99802c9f`. The tag run builds and signs again.
+
+## Published (2026-12-13)
+
+- The owner approved with `🚀 publish`. `dev` went `99802c9f..9a5f99fb` (Markdown only) and `v2.1-build220` was
+  tagged on `9a5f99fb`.
+- **Release run** 49208317491: all five jobs passed; 12 assets published.
+- **Published files**, downloaded and checked: all 11 `SHA256SUMS` entries match; both update manifests describe the
+  files; Setup and portable are Authenticode Valid and timestamped. In the Linux packages only build stamps and package
+  metadata differ from RC5. The tag run signs again, so the checksums differ from RC5's.
+
+  | Asset | SHA-256 |
+  | --- | --- |
+  | Setup | `178958436811b48d624add994bf7e396c28a3c65646d5ec50ac6e39cfa218226` |
+  | Portable | `a3320b80f25d6677292572ba21a15809290637cc839af173bc162a49990ce5a4` |
+  | Linux `.deb` | `2536c4d43df6e1571e8259ee7268b9422f62b60be07e7a37bbf4ec4d23516632` |
+  | AppImage | `b6f1a749f997c6f566685d7d0bd98fcf6b71082c255e2896cbd5b354a8e957f3` |
+  | Agent `.deb` | `27e9cff09fb98cb881675d7ebfa1954eb3e7db91927a7ef8056124c91a9a7daa` |
+
+- **Promotion run** 49211713356 passed (website commit `01370c7b`, Latest in both repositories, Releases README).
+- **Guarded Pages deploy** 49211752238 passed on its first attempt, with the read-only token (ANXH-BL-1).
+- **Live:** both repositories report `v2.1-build220`; `releases/latest` manifests and both sites' `config.js` say Build
+  220; all four website downloads lead to the Build 220 files; `website-launch-check --stage=switched` 15 of 15.
+- **Not checked:** Settings > Updates in the installed app after publication, and an update offered to a real Build 219.
+- The website's release notes list changes only. The fleet testing limit is in the GitHub release notes and in
+  `docs/KNOWN_LIMITATIONS.md`.
