@@ -328,6 +328,7 @@ corrected notes. Only Markdown differs from the accepted commit `99802c9f`. The 
 - **Guarded Pages deploy** 49211752238 passed on its first attempt, with the read-only token (ANXH-BL-1).
 - **Live:** both repositories report `v2.1-build220`; `releases/latest` manifests and both sites' `config.js` say Build
   220; all four website downloads lead to the Build 220 files; `website-launch-check --stage=switched` 15 of 15.
-- **Not checked:** Settings > Updates in the installed app after publication, and an update offered to a real Build 219.
+- **Installed app:** Settings > Updates, Check for Updates: current and latest are both Version 2.1 Build 220.
+- **Not checked:** an update offered to a real Build 219.
 - The website's release notes list changes only. The fleet testing limit is in the GitHub release notes and in
   `docs/KNOWN_LIMITATIONS.md`.
