@@ -8,6 +8,7 @@ const ollama = require("../../../src/shared/ollamaService");
 const ROUTES = Object.freeze({
   "POST /api/v1/ollama/models/pull": ["pullModel", 202],
   "POST /api/v1/ollama/pulls/cancel": ["cancelPull", 200],
+  "POST /api/v1/ollama/models/test": ["testModel", 200],
   "POST /api/v1/ollama/models/unload": ["unloadModel", 200],
   "POST /api/v1/ollama/models/delete": ["deleteModel", 200],
 });

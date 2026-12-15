@@ -192,6 +192,7 @@ const desktopApi = {
     start: (payload = {}) => ipcRenderer.invoke("ollama:start", payload),
     pullModel: (payload = {}) => ipcRenderer.invoke("ollama:pullModel", payload),
     cancelPull: (payload = {}) => ipcRenderer.invoke("ollama:cancelPull", payload),
+    testModel: (payload = {}) => ipcRenderer.invoke("ollama:testModel", payload),
     unloadModel: (payload = {}) => ipcRenderer.invoke("ollama:unloadModel", payload),
     deleteModel: (payload = {}) => ipcRenderer.invoke("ollama:deleteModel", payload),
   },

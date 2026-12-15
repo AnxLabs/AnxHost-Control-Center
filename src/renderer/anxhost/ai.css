@@ -89,8 +89,43 @@
   max-width: 480px;
 }
 
+:root[data-shell="ahx"] .ai-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--ahx-space-2);
+}
+
 :root[data-shell="ahx"] .ai-computer {
   min-width: 180px;
-  padding-top: 0;
-  border-top: 0;
+}
+
+/* A button never breaks inside its label; with little room the buttons go
+ * under each other. */
+:root[data-shell="ahx"] .ai-actions .inline-action {
+  flex: none;
+  white-space: nowrap;
+}
+
+:root[data-shell="ahx"] .ai-table td:not(:first-child) {
+  white-space: nowrap;
+}
+
+:root[data-shell="ahx"] .ai-test {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ahx-space-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 860px) {
+  :root[data-shell="ahx"] .ai-table td:not(:first-child, :nth-child(3)) {
+    white-space: normal;
+  }
+
+  :root[data-shell="ahx"] .ai-actions--end {
+    flex-direction: column;
+    align-items: stretch;
+  }
 }

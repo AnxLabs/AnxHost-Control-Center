@@ -133,8 +133,23 @@
 :root[data-shell="ahx"] .marketplace-recovery-actions,
 :root[data-shell="ahx"] .marketplace-progress-empty,
 :root[data-shell="ahx"] .marketplace-progress-step,
+:root[data-shell="ahx"] .create-server-advanced,
+:root[data-shell="ahx"] .create-server-fact,
+:root[data-shell="ahx"] .marketplace-readiness-strip > div,
+:root[data-shell="ahx"] .settings-about-grid > div,
+:root[data-shell="ahx"] .agent-control-metrics > div,
+:root[data-shell="ahx"] .instance-files-grid > .instance-file-browser,
 :root[data-shell="ahx"] .download-list .docker-empty-state {
   border-color: var(--ahx-border-subtle);
+  background: var(--ahx-surface-2);
+}
+
+:root[data-shell="ahx"] .instance-metric-cell:not(.is-muted) {
+  background: var(--ahx-surface-2);
+}
+
+/* Its border colour says how well the computer fits, so that stays. */
+:root[data-shell="ahx"] .create-server-fit {
   background: var(--ahx-surface-2);
 }
 

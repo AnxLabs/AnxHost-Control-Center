@@ -42,6 +42,8 @@ AI page and Ollama (in development, not released):
 - Tested on real hardware: native Ollama 0.40.8 on Windows with an AMD Radeon RX 9060 XT (ROCm). Ollama's GPU page
   does not list that card for Windows, so a later Ollama version may behave differently.
 - Not tested on real hardware: NVIDIA, Vulkan, Ollama on Linux, any GPU in Docker, and several GPUs.
+- A model test stops waiting after 110 seconds, so a very large model on a slow disk can fail the first test. Models
+  that only make embeddings cannot answer, and Ollama's own message says so.
 - GPU usage graphs still read NVIDIA cards only.
 - Ollama has no sign-in. The page warns when it listens on a network address; AnxHost does not change that setting.
 - Models are downloaded from ollama.com and Hugging Face only. Ollama cloud models are listed but not downloaded.

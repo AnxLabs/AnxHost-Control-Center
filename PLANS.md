@@ -42,10 +42,18 @@ they run on the GPU. NVIDIA, AMD and CPU are equal; an existing native Ollama co
 3. Free-form device passthrough stays refused. An older Agent that would ignore the GPU choice is refused first.
 4. The Docker template publishes Ollama on 127.0.0.1 only, because Ollama has no sign-in.
 
+5. Test loads a model, asks for one sentence and shows where it ran and how fast. With any model in memory it asks
+   first, because Ollama may remove or restart one that another program is using.
+6. Without Ollama, the normal installation is offered before Docker. The GPU choice is off, with the reason, when the
+   chosen computer runs Windows or macOS.
+
+**Also fixed:** dark grey panels in the light theme, in the Create Server form and five other places.
+`anxhost-theme-ui-qa` had missed them because it counted only nearly black panels.
+
 **Out of scope:** model catalog (Build 222), other AI servers, chat apps, AMD usage graphs, Vulkan settings.
 
-**Evidence:** `ollama-service-smoke` (14), `ai-page-ui-qa` (9, real app and real Agent, stand-in Ollama), and one run of
-the real service against Ollama 0.40.8 on the RX 9060 XT: ROCm reported, model fully on the GPU, unload and delete work.
+**Evidence:** `ollama-service-smoke` (15), `ai-page-ui-qa` (11, real app and real Agent, stand-in Ollama), and one run of
+the real service against Ollama 0.40.8 on the RX 9060 XT: ROCm reported, model fully on the GPU; test, unload and delete work.
 A completed download was tested with the stand-in only. Limits: `docs/KNOWN_LIMITATIONS.md`.
 
 **Left for the release gate:** version bump, release notes, `rc:validate`, `qa:release`, signed RC.

@@ -10,6 +10,14 @@
    "destination": "AI"
   },
   {
+   "id": "CAP-AI-ACT-ai-action-download-ollama",
+   "kind": "action",
+   "area": "page:ai",
+   "hook": "data-ai-action=download-ollama",
+   "wave": "221",
+   "destination": "AI"
+  },
+  {
    "id": "CAP-AI-CTL-ai-refresh",
    "kind": "control",
    "area": "page:ai",
@@ -62,6 +70,14 @@
    "kind": "ipc",
    "area": "page:ai",
    "hook": "api.ollama.start",
+   "wave": "221",
+   "destination": "AI"
+  },
+  {
+   "id": "CAP-AI-IPC-ollama-testmodel",
+   "kind": "ipc",
+   "area": "page:ai",
+   "hook": "api.ollama.testModel",
    "wave": "221",
    "destination": "AI"
   },

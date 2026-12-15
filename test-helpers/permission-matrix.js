@@ -272,7 +272,7 @@ const IPC_FAMILIES = [
     guard: "permission",
     allow: ["owner-unlocked"],
     channels: [
-      "ollama:start", "ollama:pullModel", "ollama:cancelPull", "ollama:unloadModel", "ollama:deleteModel",
+      "ollama:start", "ollama:pullModel", "ollama:cancelPull", "ollama:testModel", "ollama:unloadModel", "ollama:deleteModel",
       "docker:create", "docker:pullImage", "docker:rename", "docker:exec", "docker:updateService",
       "docker:createNetwork", "docker:connectNetwork", "docker:disconnectNetwork",
     ],

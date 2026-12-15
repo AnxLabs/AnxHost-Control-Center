@@ -27,6 +27,9 @@ const { isCloudModel, isThisPcAddress } = require("./aiOperations/providers");
 const DEFAULT_PORT = 11434;
 const REQUEST_TIMEOUT_MS = 5000;
 const UNLOAD_TIMEOUT_MS = 30 * 1000;
+// Loading a large model from disk takes a while. Below the Agent's 2 minute
+// limit for one request, so the reason reaches the app.
+const TEST_TIMEOUT_MS = 110 * 1000;
 const COMMAND_TIMEOUT_MS = 4000;
 const PULL_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
 const MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
@@ -574,6 +577,39 @@ function createOllamaService({
     return { model: name, unloaded: true };
   }
 
+  // Asks the model for one short answer and reports where it ran and how fast.
+  // Loading it can push out, or restart, a model another program is using, so
+  // with anything in memory the caller must have agreed to that.
+  async function testModel({ serverId, model, allowInterrupt = false } = {}) {
+    const name = validateModelName(model);
+    if (isCloudModel(name)) throw ollamaError("OLLAMA_CLOUD_MODEL", "That is an Ollama cloud model. It runs on ollama.com, not on your computer.");
+    const server = await resolveServer(serverId);
+    const origin = originOf(server.target);
+    const before = normalizeLoaded(await request(origin, "/api/ps"));
+    if (before.length && allowInterrupt !== true) {
+      throw ollamaError("OLLAMA_MODELS_IN_MEMORY", `In memory now: ${before.map((entry) => entry.name).join(", ")}.`, 409);
+    }
+    // Keep a model that was already loaded for as long as it had left; Ollama
+    // would otherwise shorten the time another program asked for.
+    const remaining = Math.round((Date.parse(before.find((entry) => entry.name === name)?.expiresAt || "") - now()) / 1000);
+    const keepAlive = remaining > 365 * 24 * 3600 ? -1 : Math.max(120, remaining || 0);
+    const reply = await request(origin, "/api/generate", {
+      method: "POST",
+      body: { model: name, prompt: "Reply with one short, friendly sentence.", stream: false, keep_alive: keepAlive === -1 ? -1 : `${keepAlive}s`, options: { num_predict: 48 } },
+      timeoutMs: TEST_TIMEOUT_MS,
+    });
+    const used = await request(origin, "/api/ps").then((payload) => normalizeLoaded(payload).find((entry) => entry.name === name), () => null);
+    const seconds = Number(reply.eval_duration) / 1e9;
+    return {
+      model: name,
+      reply: shortText(String(reply.response || "").trim(), 300),
+      tokensPerSecond: seconds > 0 && Number(reply.eval_count) > 0 ? Math.round((Number(reply.eval_count) / seconds) * 10) / 10 : null,
+      loadSeconds: Number(reply.load_duration) > 0 ? Math.round(Number(reply.load_duration) / 1e8) / 10 : null,
+      processor: used?.processor || "unknown",
+      gpuPercent: used?.gpuPercent ?? null,
+    };
+  }
+
   // `confirm` must repeat the model's name: the window's dialog is
   // presentation, this is the check.
   async function deleteModel({ serverId, model, confirm } = {}) {
@@ -588,7 +624,7 @@ function createOllamaService({
     return { model: name, deleted: true };
   }
 
-  return { getStatus, startNative, pullModel, cancelPull, unloadModel, deleteModel };
+  return { getStatus, startNative, pullModel, cancelPull, testModel, unloadModel, deleteModel };
 }
 
 let shared = null;
@@ -608,6 +644,7 @@ module.exports = {
   startNative: () => service().startNative(),
   pullModel: (payload) => service().pullModel(payload),
   cancelPull: (payload) => service().cancelPull(payload),
+  testModel: (payload) => service().testModel(payload),
   unloadModel: (payload) => service().unloadModel(payload),
   deleteModel: (payload) => service().deleteModel(payload),
 };

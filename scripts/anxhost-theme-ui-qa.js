@@ -51,10 +51,12 @@ const check = (id, ok, message) => {
 // Dark by design: terminal, console and log windows, the code editor, and
 // meter fills (the accent gradient or a status colour, a data mark).
 const DARK_BY_DESIGN = ".xterm, .console-window, .ssh-terminal-window, .instance-console-viewer, .file-editor-monaco, .monaco-editor, .home-meter__bar > span";
+// The dimming layer behind a dialog: dark by design, but what stands on it is not.
+const SCRIMS = ".app-modal-backdrop, .command-palette-backdrop";
 
 // Runs in the page: counts text below AA and surfaces left dark (light) or
 // bright (dark) for the current view.
-function measureView({ theme, darkByDesign }) {
+function measureView({ theme, darkByDesign, scrims }) {
   const parse = (value) => {
     const m = String(value).match(/rgba?\(([^)]+)\)/);
     if (!m) return null;
@@ -110,13 +112,16 @@ function measureView({ theme, darkByDesign }) {
     const rect = element.getBoundingClientRect();
     const bg = parse(style.backgroundColor);
     const g = gradient(style.backgroundImage);
-    if (((bg && bg.a >= 0.5) || (g && g.a >= 0.5)) && rect.width * rect.height >= 600) {
+    // Thinner tints count in the light theme: 40% black over white is a grey
+    // panel, which "half opaque and nearly black" let through.
+    const least = theme === "light" ? 0.15 : 0.5;
+    if (((bg && bg.a >= least) || (g && g.a >= least)) && rect.width * rect.height >= 600) {
       surfaces += 1;
       const accentFill = bg && bg.a >= 0.9 && Math.abs(bg.r - 120) < 30 && bg.g < 80 && bg.b > 150;
-      if (element.closest(darkByDesign) || accentFill) excluded += 1;
+      if (element.closest(darkByDesign) || element.matches(scrims) || accentFill) excluded += 1;
       else {
         const L = lum(painted(element));
-        if ((theme === "light" && L < 0.12) || (theme === "dark" && L > 0.6)) wrongSurfaces.push(`${name(element)} L=${L.toFixed(2)}`);
+        if ((theme === "light" && L < 0.45) || (theme === "dark" && L > 0.6)) wrongSurfaces.push(`${name(element)} L=${L.toFixed(2)}`);
       }
     }
     if (element.closest(".monaco-editor")) continue;
@@ -163,7 +168,7 @@ async function measureAll(page, theme) {
   const views = {};
   const measure = async (label) => {
     const actual = await page.evaluate(() => document.documentElement.dataset.theme);
-    const result = await page.evaluate(measureView, { theme, darkByDesign: DARK_BY_DESIGN });
+    const result = await page.evaluate(measureView, { theme, darkByDesign: DARK_BY_DESIGN, scrims: SCRIMS });
     views[label] = { ...result, actual };
   };
   const step = async (label, open, arg, closeKey) => {
@@ -183,6 +188,15 @@ async function measureAll(page, theme) {
   await step("home-customize", () => { window.showPage("dashboard"); const b = document.querySelector("[data-home-customize-toggle]"); if (!b) return false; if (b.getAttribute("aria-expanded") !== "true") b.click(); return true; });
   await page.evaluate(() => { const b = document.querySelector("[data-home-customize-toggle]"); if (b?.getAttribute("aria-expanded") === "true") b.click(); });
   await step("command-palette", () => { const b = document.querySelector("[data-command-palette-open]"); if (!b) return false; b.click(); return true; }, null, "Escape");
+  await step("create-server-ollama", () => {
+    window.showPage("marketplace");
+    enterAddServer("create", { template: { id: "ollama" } });
+    setTimeout(() => {
+      for (const details of document.querySelectorAll(".create-server-setup > details")) details.open = true;
+      document.querySelector(".create-server-advanced")?.scrollIntoView({ block: "center" });
+    }, 150);
+    return true;
+  });
   await step("create-server", () => { window.showPage("marketplace"); enterAddServer("create", { template: { id: "minecraft-paper" } }); return true; });
   await step("add-storage", () => { window.showPage("files"); const b = document.querySelector('[data-storage-action="open"]'); if (!b) return false; b.click(); return true; }, null, "Escape");
   await step("computer-details", () => { window.showPage("nodes"); if (typeof openNodeDetails !== "function") return false; openNodeDetails("qa"); return true; }, null, "Escape");

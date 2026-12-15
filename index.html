@@ -1642,7 +1642,7 @@
                         <label class="ssh-field" data-marketplace-field-wrap="serverType"><span>Server type</span><select data-marketplace-field="serverType"><option>Vanilla</option><option>Paper</option><option>Purpur</option><option>Fabric</option><option>Quilt</option><option>Forge</option><option>NeoForge</option></select></label>
                         <label class="ssh-field" data-marketplace-field-wrap="storageLocation"><span>Storage folder</span><input type="text" data-marketplace-field="storageLocation" placeholder="data"></label>
                         <label class="ssh-field" data-marketplace-field-wrap="hostFolder" hidden><span data-marketplace-host-folder-label>Media folder</span><input type="text" data-marketplace-field="hostFolder" placeholder="D:\Media or /srv/media" autocomplete="off" spellcheck="false"><small data-marketplace-host-folder-help>The full path of the folder on the chosen computer. It is shared read-only.</small></label>
-                        <label class="ssh-field" data-marketplace-field-wrap="gpu" hidden><span>Graphics card (GPU)</span><select data-marketplace-field="gpu"></select><small>Linux computers only. NVIDIA needs the NVIDIA Container Toolkit, AMD needs the ROCm driver. Without a GPU, models run on the CPU.</small></label>
+                        <label class="ssh-field" data-marketplace-field-wrap="gpu" hidden><span>Graphics card (GPU)</span><select data-marketplace-field="gpu"></select><small data-marketplace-gpu-help></small></label>
                         <div class="ssh-field" data-marketplace-field-wrap="applicationFile" hidden><span data-marketplace-application-label>Application (.jar)</span><button class="inline-action" type="button" data-marketplace-choose-application>Choose .jar…</button><small data-marketplace-application-name>No file chosen.</small><small>Deploy only applications you trust. It runs with the AnxHost Agent's permissions on that computer (never as administrator) and can read and change that account's files.</small></div>
                         <label class="ssh-field" data-marketplace-field-wrap="botToken" hidden><span>Bot token</span><input type="password" data-marketplace-field="botToken" autocomplete="off" spellcheck="false"><small>Stored encrypted by the chosen computer's AnxHost Agent and given to the bot as DISCORD_TOKEN when it starts. AnxHost never shows it again or saves it in the bot's files or settings.</small></label>
                         <label class="ssh-field" data-marketplace-field-wrap="programArguments" hidden><span>Program arguments (optional)</span><input type="text" data-marketplace-field="programArguments" placeholder="--port 8080" autocomplete="off" spellcheck="false"></label>
@@ -3083,7 +3083,7 @@
               <h1 id="ai-title">AI</h1>
               <p class="lede">Run AI models on your own computers with Ollama. AnxHost uses the Ollama you already have.</p>
             </div>
-            <div class="page-header__actions settings-actions">
+            <div class="page-header__actions ai-header-actions">
               <label class="ssh-field ai-computer"><span>Computer</span><select data-ai-computer></select></label>
               <button class="inline-action" type="button" data-ai-refresh>Refresh</button>
             </div>

@@ -36,6 +36,7 @@ function requestFrom(payload) {
     model: text(input.model, 250),
     confirm: text(input.confirm, 250),
     pullId: text(input.pullId, 64),
+    allowInterrupt: input.allowInterrupt === true,
   };
 }
 
@@ -58,6 +59,7 @@ function registerOllamaIpc() {
   write("ollama:start", "ollama.start", (request) => runOllamaOperation("startNative", request));
   write("ollama:pullModel", "ollama.model.pull", (request) => runOllamaOperation("pullModel", request));
   write("ollama:cancelPull", "ollama.model.pull.cancel", (request) => runOllamaOperation("cancelPull", request));
+  write("ollama:testModel", "ollama.model.test", (request) => runOllamaOperation("testModel", request));
   write("ollama:unloadModel", "ollama.model.unload", (request) => runOllamaOperation("unloadModel", request));
   write("ollama:deleteModel", "ollama.model.delete", (request) => runOllamaOperation("deleteModel", request));
 }

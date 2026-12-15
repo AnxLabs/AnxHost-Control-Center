@@ -20,6 +20,7 @@
 //   O12 the Agent route and its permissions
 //   O13 GPU choices: fixed arguments, refused without a grant, per platform
 //   O14 Marketplace: template, image per GPU, kept by an update
+//   O15 a test never disturbs a model in memory without agreement
 
 const assert = require("assert");
 const http = require("http");
@@ -294,6 +295,34 @@ async function main() {
       await service.deleteModel({ serverId: "native", model: "llama3.2:3b", confirm: "llama3.2:3b" });
       assert.strictEqual(fake.calls.at(-1).body.model, "llama3.2:3b");
       await assert.rejects(service.deleteModel({ serverId: "native", model: "gone", confirm: "gone" }), code("OLLAMA_MODEL_NOT_FOUND"));
+    } finally { await fake.close(); }
+  });
+
+  await check("O15 testing a model", async () => {
+    let loaded = [];
+    const far = "2318-01-01T00:00:00Z";
+    const fake = await fakeOllama({
+      "GET /api/ps": (response) => { response.writeHead(200); response.end(JSON.stringify({ models: loaded })); },
+      "POST /api/generate": (response, body) => {
+        if (body.model === "embed") { response.writeHead(400); return response.end(JSON.stringify({ error: '"embed" does not support generate' })); }
+        loaded = [{ name: body.model, size: 1000, size_vram: 1000, expires_at: loaded.find((entry) => entry.name === body.model)?.expires_at || new Date(Date.now() + 120000).toISOString() }];
+        response.writeHead(200);
+        return response.end(JSON.stringify({ response: " Hello there! ", eval_count: 48, eval_duration: 500000000, load_duration: 2500000000 }));
+      },
+    });
+    try {
+      const service = windows(fake.host);
+      const sent = () => fake.calls.filter((call) => call.route === "POST /api/generate").map((call) => call.body);
+      assert.deepStrictEqual(await service.testModel({ serverId: "native", model: "a" }), { model: "a", reply: "Hello there!", tokensPerSecond: 96, loadSeconds: 2.5, processor: "gpu", gpuPercent: 100 });
+      assert.strictEqual(sent()[0].keep_alive, "120s");
+      for (const allowInterrupt of [undefined, "yes", 1]) await assert.rejects(service.testModel({ serverId: "native", model: "b", allowInterrupt }), code("OLLAMA_MODELS_IN_MEMORY"));
+      assert.strictEqual(sent().length, 1, "nothing is loaded while another model is in memory");
+      loaded = [{ name: "b", size: 1, size_vram: 1, expires_at: far }];
+      await service.testModel({ serverId: "native", model: "b", allowInterrupt: true });
+      assert.strictEqual(sent().at(-1).keep_alive, -1, "a model kept loaded stays kept loaded");
+      loaded = [];
+      await assert.rejects(service.testModel({ serverId: "native", model: "embed" }), /does not support generate/);
+      await assert.rejects(service.testModel({ serverId: "native", model: "gemma4:31b-cloud" }), code("OLLAMA_CLOUD_MODEL"));
     } finally { await fake.close(); }
   });
 

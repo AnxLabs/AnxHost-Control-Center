@@ -13,8 +13,10 @@
 //   A6 Use in Assistant saves address and model
 //   A7 Install with Docker opens the form for the computer on the page, with
 //      CPU, NVIDIA and AMD visible and CPU chosen
-//   A8 nothing clipped in two sizes; no renderer errors
+//   A8 nothing clipped or broken in three sizes; no renderer errors
 //   A9 nothing old is shown once Ollama is gone
+//   A10 Test asks before it can disturb a loaded model, then shows the result
+//   A11 without Ollama, a normal installation is offered before Docker
 //
 // Usage: node scripts/ai-page-ui-qa.js [--screenshots=<folder>]
 
@@ -47,7 +49,8 @@ async function standInOllama() {
       if (request.method !== "GET") changes.push(`${request.method} ${request.url} ${body.model}`);
       if (request.url === "/api/version") return json({ version: "0.40.8" });
       if (request.url === "/api/tags") return json({ models: [...models.values()] });
-      if (request.url === "/api/ps") return json({ models: [{ name: "llama3.2:3b", size: 4000000000, size_vram: 3000000000 }] });
+      if (request.url === "/api/ps") return json({ models: [{ name: "llama3.2:3b", size: 4000000000, size_vram: 3000000000, expires_at: "2318-01-01T00:00:00Z" }] });
+      if (request.url === "/api/generate") return json({ response: "Hello there!", eval_count: 48, eval_duration: 500000000, load_duration: 2500000000 });
       if (request.url === "/api/delete") { models.delete(body.model); return json({}); }
       if (request.url === "/api/pull") {
         response.writeHead(200);
@@ -148,23 +151,50 @@ async function run() {
     await serverReady("the AI page again");
     check("A6", JSON.stringify(saved) === JSON.stringify(["ollama", `http://${ollama.host}`, "llama3.2:3b"]), `assistant settings: ${saved.join(", ")}`);
 
+    // A10: a test asks first while a model is in memory.
+    const tests = () => ollama.changes.filter((entry) => entry.startsWith("POST /api/generate"));
+    const test = page.locator(`${ai} button[aria-label="Test llama3.2:3b"]`);
+    await test.click();
+    await confirmButton("Cancel").click();
+    await waitFor(page, (scope) => !document.querySelector(`${scope} [data-testid="ai-test-result"]`), ai, "the cancelled test to leave");
+    const askedFirst = tests().length === 0;
+    await test.click();
+    await confirmButton("Test anyway").click();
+    await waitFor(page, (scope) => /works/.test(document.querySelector(`${scope} [data-testid="ai-test-result"]`)?.innerText || ""), ai, "the test result");
+    const tested = await page.evaluate((scope) => document.querySelector(`${scope} [data-testid="ai-test-result"]`).innerText, ai);
+    check("A10", askedFirst && tests().length === 1 && /75% GPU/.test(tested) && /about 96 tokens per second/.test(tested) && /Hello there!/.test(tested) && /Until unloaded/.test(await pageText()), `Cancel sends nothing; result: ${tested.replace(/\n/g, " | ")}`);
+    await page.locator(`${ai} [data-testid="ai-test-result"]`).scrollIntoViewIfNeeded();
+    await shot("ai-test");
+    if (shots) {
+      await page.evaluate(() => applyShellTheme("light"));
+      await page.waitForTimeout(300);
+      await shot("ai-light");
+      await page.evaluate(() => applyShellTheme("dark"));
+    }
+
+    const broken = {};
     const clipped = {};
-    for (const [width, height] of [[1280, 800], [1000, 700]]) {
+    for (const [width, height] of [[1280, 800], [1000, 700], [700, 640]]) {
       await real.setViewport(width, height);
       clipped[`${width}x${height}`] = await page.evaluate((scope) => [...document.querySelectorAll(`${scope} button, ${scope} input, ${scope} select`)].filter((node) => {
         const rect = node.getBoundingClientRect();
         const box = node.closest(".ahx-table-wrap, .ai-server, .page").getBoundingClientRect();
         return rect.width && (rect.left < box.left - 1 || rect.right > box.right + 1);
       }).map((node) => node.getAttribute("aria-label") || node.textContent), ai);
+      // A label that breaks inside the button makes the button taller.
+      broken[`${width}x${height}`] = await page.evaluate((scope) => [...document.querySelectorAll(`${scope} button, ${scope} a.inline-action`)].filter((node) => node.scrollWidth > node.clientWidth + 1 || node.getBoundingClientRect().height > 44).map((node) => node.textContent), ai);
+      await page.locator(`${ai} [data-testid="ai-models"]`).scrollIntoViewIfNeeded();
       await shot(`ai-${width}`);
     }
-    check("A8", Object.values(clipped).every((list) => !list.length) && !rendererErrors.length, `clipped ${JSON.stringify(clipped)}; renderer errors: ${rendererErrors.join(" | ") || "none"}`);
+    check("A8", [...Object.values(clipped), ...Object.values(broken)].every((list) => !list.length) && !rendererErrors.length, `clipped ${JSON.stringify(clipped)}; broken labels ${JSON.stringify(broken)}; renderer errors: ${rendererErrors.join(" | ") || "none"}`);
     await real.setViewport(1280, 800);
 
     await ollama.close();
     await page.locator(`${ai} [data-ai-refresh]`).click();
     await waitFor(page, (scope) => /was not found/.test(document.querySelector(scope).innerText), ai, "Ollama gone");
     await shot("ai-not-found");
+    const firstChoice = await page.evaluate((scope) => { const link = document.querySelector(`${scope} [data-ai-action="download-ollama"]`); return [link?.href, link?.target, link?.parentElement.firstElementChild === link]; }, ai);
+    check("A11", JSON.stringify(firstChoice) === JSON.stringify(["https://ollama.com/download", "_blank", true]), `a normal installation is offered first: ${firstChoice.join(", ")}`);
     check("A9", !/Version 0\.40\.8/.test(await pageText()), "old facts are not shown once Ollama is gone");
 
     // The app's selected computer is QA Computer; this page shows this PC.
@@ -177,12 +207,29 @@ async function run() {
     const gpu = await page.evaluate(() => {
       const field = document.querySelector('[data-marketplace-field="gpu"]');
       field.scrollIntoView({ block: "center" });
-      return { options: [...field.options].map((option) => option.text), value: field.value, computer: getSelectedNodeId() };
+      const real = window.resolveActiveManagementTarget;
+      const on = (platform) => {
+        window.resolveActiveManagementTarget = () => ({ ...real(), platform });
+        field.value = "amd";
+        syncMarketplaceGpuField(findMarketplaceTemplate("ollama"));
+        return [field.disabled, field.value];
+      };
+      const linux = on("linux");
+      const windows = on("win32");
+      window.resolveActiveManagementTarget = real;
+      field.value = "";
+      syncMarketplaceGpuField(findMarketplaceTemplate("ollama"));
+      return { options: [...field.options].map((option) => option.text), value: field.value, computer: getSelectedNodeId(), linux, windows, storageHidden: document.querySelector('[data-marketplace-field-wrap="storageLocation"]').hidden };
     });
     await shot("ai-wizard");
-    await page.evaluate(() => openMarketplaceWizard("grafana"));
-    const hiddenForOthers = await page.evaluate(() => document.querySelector('[data-marketplace-field-wrap="gpu"]').hidden);
-    check("A7", gpu.options.join() === "None (CPU only),NVIDIA,AMD" && gpu.value === "" && selectedBefore === "qa" && gpu.computer === "application-host" && hiddenForOthers, `GPU field ${JSON.stringify(gpu)}`);
+
+    if (shots) {
+      await page.evaluate(() => { applyShellTheme("light"); });
+      await page.waitForTimeout(300);
+      await shot("ai-wizard-light");
+    }
+    const hiddenForOthers = await page.evaluate(() => (openMarketplaceWizard("grafana"), document).querySelector('[data-marketplace-field-wrap="gpu"]').hidden);
+    check("A7", gpu.options.join() === "None (CPU only),NVIDIA,AMD" && gpu.value === "" && selectedBefore === "qa" && gpu.computer === "application-host" && hiddenForOthers && gpu.storageHidden && JSON.stringify([gpu.linux, gpu.windows]) === '[[false,"amd"],[true,""]]', `GPU field ${JSON.stringify(gpu)}`);
   } finally {
     await real.close();
     await ollama.close().catch(() => {});
@@ -190,7 +237,7 @@ async function run() {
   }
   const failed = results.filter((ok) => !ok).length;
   console.log(`ai-page-ui-qa: ${results.length - failed}/${results.length} passed`);
-  if (failed || results.length !== 9) process.exitCode = 1;
+  if (failed || results.length !== 11) process.exitCode = 1;
 }
 
 run().catch((error) => {

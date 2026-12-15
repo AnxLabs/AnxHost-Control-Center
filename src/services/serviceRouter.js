@@ -233,6 +233,7 @@ const OLLAMA_AGENT_ROUTES = Object.freeze({
   getStatus: { pathname: "/api/v1/ollama/status", timeoutMs: 30000 },
   pullModel: { pathname: "/api/v1/ollama/models/pull", timeoutMs: 30000 },
   cancelPull: { pathname: "/api/v1/ollama/pulls/cancel", timeoutMs: 15000 },
+  testModel: { pathname: "/api/v1/ollama/models/test", timeoutMs: 125000 },
   unloadModel: { pathname: "/api/v1/ollama/models/unload", timeoutMs: 45000 },
   deleteModel: { pathname: "/api/v1/ollama/models/delete", timeoutMs: 45000 },
 });

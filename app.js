@@ -21737,6 +21737,8 @@ function requestCreateServerFitSnapshot(nodeId, template) {
 }
 
 function renderCreateServerFit(template) {
+  // Runs again when the computer changes, so the GPU choice follows it.
+  syncMarketplaceGpuField(template);
   if (!createServerFit) return;
   if (!template || typeof AnxCreateServerDefaults?.assessComputerFit !== "function") {
     createServerFit.hidden = true;
@@ -22022,13 +22024,33 @@ function moveCreateServerWizard(direction) {
   renderCreateServerWizard();
 }
 
+// A container can use a GPU on Linux only. On another system the choice is
+// turned off with the reason, instead of failing after Create.
+function syncMarketplaceGpuField(template) {
+  const field = getMarketplaceField("gpu");
+  if (!field || !template?.docker?.gpu) return;
+  const target = resolveActiveManagementTarget();
+  const system = String(target?.platform || target?.operatingSystem || "");
+  const other = /^win|windows/i.test(system) ? "Windows" : /^darwin|mac/i.test(system) ? "macOS" : "";
+  field.disabled = Boolean(other);
+  if (other) field.value = "";
+  const help = document.querySelector("[data-marketplace-gpu-help]");
+  if (help) {
+    help.textContent = other
+      ? `Docker on ${other} can't give Ollama a GPU here, so models would run on the slower CPU. Install Ollama itself on this computer instead: AnxHost finds it and it can use the GPU.`
+      : "NVIDIA needs the NVIDIA Container Toolkit, AMD needs the ROCm driver. Without a GPU, models run on the slower CPU.";
+  }
+}
+
 function syncMarketplaceWizardFields(template) {
   const isMinecraft = isMinecraftMarketplaceTemplate(template);
   document.querySelectorAll("[data-marketplace-field-wrap]").forEach((wrapper) => {
     const field = wrapper.dataset.marketplaceFieldWrap;
     const shouldShow = isMinecraft
       ? ["version", "serverType", "playitTunnel", "acceptEula"].includes(field)
-      : ["storageLocation"].includes(field)
+      // A Docker template keeps its data in named volumes; the folder was shown
+      // but never used.
+      : (field === "storageLocation" && template?.runtime !== "docker")
         || (field === "acceptEula" && marketplaceTemplateNeedsEula(template))
         || (field === "hostFolder" && Boolean(template?.docker?.hostFolder))
         || (field === "gpu" && Boolean(template?.docker?.gpu))
@@ -22160,6 +22182,7 @@ function openMarketplaceWizard(templateId, { source = "" } = {}) {
     const supported = Object.keys(template?.docker?.gpu || {}).filter((gpu) => labels[gpu]);
     gpuField.replaceChildren(...["", ...supported].map((gpu) => new Option(labels[gpu] || "None (CPU only)", gpu)));
     gpuField.value = "";
+    syncMarketplaceGpuField(template);
   }
   if (startField) {
     startField.checked = !template.manualStartRequired;

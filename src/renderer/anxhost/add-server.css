@@ -237,3 +237,17 @@
 :root[data-shell="ahx"] .first-server-card small {
   color: var(--ahx-text-muted);
 }
+
+/* Help under a field is a sentence, not a label: the field's capitals and
+ * weight made it hard to read. Fields keep their own height. */
+:root[data-shell="ahx"] .marketplace-wizard .ssh-field {
+  align-content: start;
+}
+
+:root[data-shell="ahx"] .marketplace-wizard .ssh-field small {
+  color: var(--ahx-text-secondary);
+  font-size: var(--ahx-text-sm);
+  font-weight: var(--ahx-weight-regular, 400);
+  letter-spacing: normal;
+  text-transform: none;
+}

@@ -25,6 +25,7 @@
     drawn: null,
     drafts: new Map(),
     busy: new Set(),
+    tests: new Map(),
   };
 
   function el(tag, className, text) {
@@ -185,6 +186,35 @@
     }, "The model could not be unloaded.");
   }
 
+  function testModel(server, model) {
+    const nodeId = state.nodeId;
+    const key = `${nodeId}|${server.id}`;
+    return act(`model:${server.id}:${model.name}`, async () => {
+      state.tests.set(key, { state: "running", model: model.name });
+      render();
+      const ask = (allowInterrupt) => api().testModel({ nodeId, serverId: server.id, model: model.name, allowInterrupt });
+      try {
+        let result = await ask(false);
+        if (result?.error?.code === "OLLAMA_MODELS_IN_MEMORY") {
+          const agreed = await createSecurityConfirmation({
+            eyebrow: "Test a model",
+            title: `Test ${model.name} now?`,
+            message: `${result.error.message} The test can make Ollama remove or restart a model that another program is using.`,
+            confirmLabel: "Test anyway",
+          });
+          if (!agreed) {
+            state.tests.delete(key);
+            return;
+          }
+          result = await ask(true);
+        }
+        state.tests.set(key, { state: "done", ...unwrap(result, "The model could not be tested.") });
+      } catch (error) {
+        state.tests.set(key, { state: "failed", model: model.name, message: error?.message || "The model could not be tested." });
+      }
+    }, "The model could not be tested.");
+  }
+
   function useInAssistant(server, model) {
     return act(`model:${server.id}:${model.name}`, async () => {
       // Also refreshes the fields on the Settings page, so saving there later
@@ -209,7 +239,7 @@
       servers: state.status.servers,
       pulls: (state.status.pulls || []).map((pull) => [pull.id, pull.state, pull.error]),
     };
-    return JSON.stringify([state.nodeId, state.loading, state.error, status, [...state.busy]]);
+    return JSON.stringify([state.nodeId, state.loading, state.error, status, [...state.busy], [...state.tests]]);
   }
 
   function message(kind, title, text, ...actions) {
@@ -257,10 +287,18 @@
     }
     const servers = state.status?.servers || [];
     if (!servers.length) {
+      // A normal installation comes first: it is the one that can use the GPU
+      // on Windows, and it needs no Docker.
+      const download = el("a", "inline-action inline-action--primary", "Get Ollama");
+      download.href = "https://ollama.com/download";
+      download.target = "_blank";
+      download.rel = "noopener noreferrer";
+      download.dataset.aiAction = "download-ollama";
       return [message("empty", `Ollama was not found on ${computerName(state.nodeId)}`,
-        "Install Ollama on that computer from ollama.com and it appears here by itself. If the computer runs Docker, AnxHost can install it for you.",
-        button("Install with Docker", openInstall, { action: "install", variant: "primary" }),
-        button("Check again", () => refresh(), { action: "retry" }))];
+        "Install Ollama on that computer, then choose Check again. If it runs Linux with Docker, AnxHost can also install Ollama in a container.",
+        download,
+        button("Check again", () => refresh(), { action: "retry" }),
+        button("Install with Docker", openInstall, { action: "install" }))];
     }
     return servers.map(drawServer);
   }
@@ -333,7 +371,7 @@
     const node = section("Runs on");
     node.dataset.testid = "ai-compute";
     if (!server.compute) {
-      node.append(el("p", "ai-muted", "Ollama's own report could not be read here. Load a model to see whether it uses the GPU."));
+      node.append(el("p", "ai-muted", "Ollama's own report could not be read here. Test a model below to see whether it uses the GPU."));
       return node;
     }
     const gpus = server.compute.filter((device) => device.backend !== "CPU");
@@ -354,18 +392,27 @@
     return "Not reported";
   }
 
+  function keptUntil(value) {
+    const until = Date.parse(value || "");
+    if (!Number.isFinite(until)) return "Not reported";
+    // "Keep loaded" is a date centuries ahead.
+    if (until - Date.now() > 365 * 24 * 3600 * 1000) return "Until unloaded";
+    return new Date(until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  }
+
   function drawLoaded(server) {
     const node = section("In memory now");
     node.dataset.testid = "ai-loaded";
     if (!server.loadedKnown) {
       node.append(el("p", "ai-muted", "Ollama did not report which models are loaded."));
     } else if (!server.loaded.length) {
-      node.append(el("p", "ai-muted", "No model is loaded. Ollama loads one when a program asks for it."));
+      node.append(el("p", "ai-muted", "No model is loaded. Ollama loads one when a program asks for it and removes it again after a while."));
     } else {
-      node.append(table(["Model", "Runs on", "Memory", ""], server.loaded.map((model) => [
+      node.append(table(["Model", "Runs on", "Memory", "Stays until", ""], server.loaded.map((model) => [
         model.name,
         processorText(model),
         bytes(model.sizeBytes),
+        keptUntil(model.expiresAt),
         [button("Unload", () => unloadModel(server, model), { action: "unload", name: `Unload ${model.name}`, disabled: state.busy.has(`model:${server.id}:${model.name}`) })],
       ])));
     }
@@ -373,7 +420,8 @@
   }
 
   function drawModels(server) {
-    const node = section(server.modelsKnown ? `Models (${server.models.length})` : "Models");
+    const total = server.models.reduce((sum, model) => sum + (model.cloud ? 0 : model.sizeBytes || 0), 0);
+    const node = section(!server.modelsKnown ? "Models" : `Models (${server.models.length}${total ? `, ${bytes(total)}` : ""})`);
     node.dataset.testid = "ai-models";
     if (!server.modelsKnown) return node;
     if (!server.models.length) {
@@ -384,10 +432,30 @@
       const disabled = state.busy.has(`model:${server.id}:${model.name}`);
       const details = model.cloud ? "Runs on ollama.com, not on this computer" : [model.parameters, model.quantization].filter(Boolean).join(", ") || "—";
       const actions = [];
+      if (!model.cloud) actions.push(button("Test", () => testModel(server, model), { action: "test", name: `Test ${model.name}`, disabled: disabled || state.tests.get(`${state.nodeId}|${server.id}`)?.state === "running" }));
       if (state.nodeId === THIS_PC && !model.cloud) actions.push(button("Use in Assistant", () => useInAssistant(server, model), { action: "assistant", name: `Use ${model.name} in the AI Assistant`, disabled }));
       actions.push(button("Delete", () => deleteModel(server, model), { action: "delete", name: `Delete ${model.name}`, disabled, variant: "danger" }));
       return [model.name, details, model.cloud ? "—" : bytes(model.sizeBytes), actions];
     })));
+    const test = state.tests.get(`${state.nodeId}|${server.id}`);
+    if (test) node.append(drawTest(test));
+    return node;
+  }
+
+  function drawTest(test) {
+    let node;
+    if (test.state === "running") node = banner("info", `Testing ${test.model}. Loading a large model can take a minute or two.`);
+    else if (test.state === "failed") node = banner("danger", `${test.model} did not pass the test. ${test.message}`);
+    else {
+      const speed = test.tokensPerSecond ? `about ${test.tokensPerSecond} tokens per second` : "";
+      const place = test.processor === "unknown" ? "Ollama did not report whether it used the GPU" : `Ran on: ${processorText(test)}`;
+      node = banner(test.processor === "cpu" || test.processor === "mixed" ? "warning" : "success", "");
+      const body = el("div", "ai-test");
+      body.append(el("strong", "", `${test.model} works`), el("span", "", [place, speed, test.loadSeconds ? `loaded in ${test.loadSeconds} s` : ""].filter(Boolean).join(" · ")));
+      if (test.reply) body.append(el("span", "ai-muted", `It answered: ${test.reply}`));
+      node.append(body);
+    }
+    node.dataset.testid = "ai-test-result";
     return node;
   }
 
