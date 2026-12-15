@@ -59,6 +59,8 @@ Server updates:
   backed up instead. When those are too large as well, the update is refused unless the backup option is turned off.
 - Old Forge servers that start directly from a Forge jar, and modpack servers without a record of the pack's mods, are
   refused with the reason. So is a new version that needs a newer Java than the computer has.
+- If AnxHost closes or loses the computer in the middle of an update, use Update Server Files again before starting the
+  server: it first puts the old files back, then updates.
 - Hytale updates itself from inside the running server, so it has to be running and signed in.
 - Servers run by a system service (such as AnxRP) are checked only. Imported applications have no publisher to ask.
 - Scheduled updates during a restart are still for SteamCMD servers only.

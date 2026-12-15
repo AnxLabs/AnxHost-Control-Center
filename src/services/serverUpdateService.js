@@ -42,7 +42,7 @@ class StagedFiles {
     this.instanceId = instanceId;
     this.agentConfig = agentConfig;
     this.entries = new Map();
-    this.journal = { startSettings: null, entries: [] };
+    this.journal = { settings: null, entries: [] };
   }
 
   exists(filePath) {
@@ -108,19 +108,23 @@ class StagedFiles {
   // does. The server's real start settings are in the journal until they are back.
   async runInstaller(instance, startPatch, timeoutMs, context) {
     const startSettings = Object.fromEntries(START_FIELDS.filter((field) => instance[field] !== undefined && instance[field] !== null).map((field) => [field, instance[field]]).concat(JAR_FIELDS.map((field) => [field, instance[field] || null])));
-    this.journal.startSettings = startSettings;
+    this.journal.settings = startSettings;
     await this.saveJournal();
     try {
       await agentClient.updateInstance(this.instanceId, { ...startPatch, workingDirectory: "data", restartPolicy: "never", startupTimeoutMs: timeoutMs }, this.agentConfig);
       await tools.startAndWaitForInstanceInstaller(this.instanceId, timeoutMs, this.agentConfig, context);
     } finally {
       await agentClient.updateInstance(this.instanceId, startSettings, this.agentConfig);
-      this.journal.startSettings = null;
+      this.journal.settings = null;
       await this.saveJournal();
     }
   }
 
-  async apply() {
+  // "patch" is what the instance will say about its new version. Until the
+  // update is finished its old values are kept, so undoing never leaves the old
+  // files beside the new version number.
+  async apply(instance, patch = {}) {
+    this.journal.settings = Object.fromEntries(Object.keys(patch).filter((field) => field !== "versionInfo").map((field) => [field, instance[field] ?? null]));
     this.journal.entries = [...this.entries].map(([filePath, action]) => ({ path: filePath, action }));
     await this.saveJournal();
     try {
@@ -146,7 +150,7 @@ class StagedFiles {
         throw createUpdateError(`An earlier update did not finish and its record cannot be read. The old files are in ${WORK}/old in the server's folder.`, "SERVER_UPDATE_RECOVERY_FAILED", { causeCode: errorCode(error) });
       }
     }
-    if (journal?.startSettings) await agentClient.updateInstance(this.instanceId, journal.startSettings, this.agentConfig);
+    if (journal?.settings) await agentClient.updateInstance(this.instanceId, journal.settings, this.agentConfig);
     for (const entry of [...(journal?.entries || [])].reverse()) {
       const filePath = assertWorkPath(entry.path);
       if (await this.exists(`${WORK}/old/${filePath}`)) {
@@ -163,7 +167,16 @@ class StagedFiles {
 
   async finish() {
     // The journal goes first: without it a leftover folder is only leftovers.
-    await agentClient.deleteInstanceFile(this.instanceId, JOURNAL, this.agentConfig);
+    // Everything is in place by now, so a short interruption is waited out.
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        await agentClient.deleteInstanceFile(this.instanceId, JOURNAL, this.agentConfig);
+        break;
+      } catch (error) {
+        if (attempt === 5) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+    }
     await agentClient.deleteInstanceFile(this.instanceId, WORK, this.agentConfig).catch(() => {});
   }
 }
@@ -383,13 +396,14 @@ async function updateProgram(instance, target, options) {
     throw error;
   }
   report("installing", "Replacing the old files...", 90, { canCancel: false });
-  await files.apply();
+  const patch = {
+    ...versionPatch,
+    ...startPatch,
+    ...(preUpdateBackup ? { preUpdateBackup: { ...preUpdateBackup, toVersion: plan.latest } } : {}),
+  };
+  await files.apply(instance, patch);
   try {
-    await agentClient.updateInstance(instance.id, {
-      ...versionPatch,
-      ...startPatch,
-      ...(preUpdateBackup ? { preUpdateBackup: { ...preUpdateBackup, toVersion: plan.latest } } : {}),
-    }, agentConfig);
+    await agentClient.updateInstance(instance.id, patch, agentConfig);
   } catch (error) {
     await files.recover();
     throw error;

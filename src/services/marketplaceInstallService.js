@@ -3832,7 +3832,9 @@ async function updateModpackInstance({ instance, subject, target }, options) {
     throw error;
   }
   report("installing", "Replacing the pack's files...", 92, { canCancel: false });
-  await files.apply();
+  const toVersion = records.source?.modpackVersion || latest;
+  const patch = { ...versionPatch, ...(preUpdateBackup ? { preUpdateBackup: { ...preUpdateBackup, toVersion } } : {}) };
+  await files.apply(instance, patch);
   try {
     if (target.provider === "curseforge" && normalizeLoader(target.loader) === "neoforge") {
       await agentClient.repairNeoForgeRuntime(instanceId, { timeoutMs: 300000 }, agentConfig);
@@ -3841,8 +3843,6 @@ async function updateModpackInstance({ instance, subject, target }, options) {
     if (startFile && !(await files.exists(startFile))) {
       throw serverUpdates.createUpdateError("The new pack version starts in a different way, so AnxHost put the old version back. Install the new version as a new server and copy the world over.", "SERVER_UPDATE_LAYOUT_UNSUPPORTED");
     }
-    const toVersion = records.source?.modpackVersion || latest;
-    const patch = { ...versionPatch, ...(preUpdateBackup ? { preUpdateBackup: { ...preUpdateBackup, toVersion } } : {}) };
     if (Object.keys(patch).length) await agentClient.updateInstance(instanceId, patch, agentConfig);
     await files.finish();
     return { buildChanged: true, buildIdBefore: target.installedLabel, buildIdAfter: toVersion, preUpdateBackup };

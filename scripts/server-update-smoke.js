@@ -223,10 +223,12 @@ async function createServer(definition) {
   // Written directly: which programs this computer allows does not matter here.
   fs.writeFileSync(path.join(instanceRoot, id, "config.json"), JSON.stringify({ ...recordOf(id), workingDirectory: "data", ...record, jar: undefined, serverJar: record.jar || null }));
   put(id, { ...(definition.oldProgram || { [definition.program[0]]: "old" }), ...definition.own, "metadata.json": JSON.stringify({ note: "kept" }) });
+  await instanceOf(id); // the first look records the version the Agent detects
   return id;
 }
 const readText = (id) => async (file) => { const reply = await instanceService.readInstanceFile(id, file); return typeof reply === "string" ? reply : reply.content; };
 const startOf = (record) => [record.executable, record.args, path.normalize(record.workingDirectory), record.restartPolicy, record.startupTimeoutMs];
+const versionOf = (record) => ["serverVersion", "minecraftVersion", "loaderVersion", "softwareVersion", "buildNumber", "paperBuild", "preUpdateBackup"].map((field) => record[field] || null);
 const instanceOf = async (id) => (await agentClient.getInstanceStatus(id)).instance;
 async function check(id) {
   marketplace._test.resetServerVersionChecks();
@@ -302,7 +304,7 @@ async function failuresChangeNothing() {
     assert(error, `${label}: refused`);
     assert.match(String(error.code), code, `${label}: ${error.code} ${error.message}`);
     assert.deepStrictEqual(tree(dataOf(id)), files, `${label}: every file is as it was`);
-    assert.deepStrictEqual(startOf(recordOf(id)), startOf(record), `${label}: the server starts as before`);
+    assert.deepStrictEqual([startOf(recordOf(id)), versionOf(recordOf(id))], [startOf(record), versionOf(record)], `${label}: the server starts as before, on the version it says`);
   };
   await unchanged("wrong checksum", CASES.paper, () => { downloadBytes = zipBuffer([{ name: "x", data: "changed on the way" }]); }, /^DOWNLOAD_CHECKSUM_MISMATCH$/);
   await unchanged("an error page instead of a jar", CASES.purpur, () => { downloadBytes = Buffer.from("<html>down</html>"); }, /^DOWNLOAD_INVALID$/);
@@ -317,13 +319,21 @@ async function failuresChangeNothing() {
     await unchanged(`${name}: failure while exchanging files`, CASES[name], () => { failOn = once("rename", ([, from]) => from === `${WORK}/new/${part}`); }, /^AGENT_UNAVAILABLE$/);
   }
   await unchanged("failure while saving the version", CASES.paper, () => { failOn = once("update", ([, patch]) => patch.paperBuild !== undefined); }, /^AGENT_UNAVAILABLE$/);
+  await unchanged("version saved, but the answer was lost", CASES["paper with its build in the file name"], (id) => {
+    failOn = once("update", ([, patch]) => {
+      if (patch.paperBuild === undefined) return false;
+      const file = path.join(instanceRoot, id, "config.json");
+      fs.writeFileSync(file, JSON.stringify({ ...recordOf(id), ...patch }));
+      return true;
+    });
+  }, /^AGENT_UNAVAILABLE$/);
   await unchanged("backup failed", CASES.paper, () => { failOn = once("backup"); return { backup: true }; }, /^SERVER_UPDATE_BACKUP_FAILED$/);
   await unchanged("old Forge started from its jar", { ...CASES.forge, record: { ...CASES.forge.record, ...java("forge-1.12.2.jar") } }, () => {}, /^SERVER_UPDATE_LAYOUT_UNSUPPORTED$/);
   console.log("  ok U3 every failure leaves the server as it was");
 }
 
 async function interruptedUpdate() {
-  const stops = [["neoforge", (call, args) => call === "rename" && args[1] === `${WORK}/new/run.bat`], ["forge", (call) => call === "start"]];
+  const stops = [["neoforge", (call, args) => call === "rename" && args[1] === `${WORK}/new/run.bat`], ["forge", (call) => call === "start"], ["paper", (call, args) => call === "delete" && args[1] === `${WORK}/journal.json`]];
   for (const [name, stopAt] of stops) {
     const definition = CASES[name];
     const id = await createServer(definition);
@@ -335,11 +345,11 @@ async function interruptedUpdate() {
     await assert.rejects(update(id, { backup: false }));
     failOn = null;
     assert(fs.existsSync(path.join(dataOf(id), WORK, "journal.json")), "the unfinished update is on record");
-    assert.notDeepStrictEqual([tree(dataOf(id)), startOf(recordOf(id))], [files, startOf(record)]);
+    assert.notDeepStrictEqual([tree(dataOf(id)), startOf(recordOf(id)), versionOf(recordOf(id))], [files, startOf(record), versionOf(record)]);
 
     await new updates.StagedFiles(id, null).recover();
     assert.deepStrictEqual(tree(dataOf(id)), files, `${name}: the old files are back`);
-    assert.deepStrictEqual(startOf(recordOf(id)), startOf(record), `${name}: the start settings are back`);
+    assert.deepStrictEqual([startOf(recordOf(id)), versionOf(recordOf(id))], [startOf(record), versionOf(record)], `${name}: the start settings and the version are back`);
     assert.strictEqual((await update(id, { backup: false })).buildChanged, true, "and then it updates");
   }
   const id = await createServer(CASES.paper);
