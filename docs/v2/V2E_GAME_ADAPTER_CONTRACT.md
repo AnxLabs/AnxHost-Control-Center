@@ -226,9 +226,9 @@ the code — or the reverse — fails the smoke.
 | version.detect | YES | `src/shared/instances/instanceServiceCore.js:3375-3435` |
 | version.detectFromArtifact | YES | jars, libraries, `server.properties`, logs and a live status ping (`:3067-3126`, `:3308-3320`) |
 | version.pin | NO | `minecraftVersion` persisted (`:1265`) but never compared; no update path consumes it |
-| update.inPlace | NO | no Minecraft branch in the update surface; the agent route table exposes only `/steamcmd/update*` (`agent/src/routes/instances.js:407-425`) |
-| update.rollback | NO | no rollback symbol in the update path |
-| backup.worldScope | NO | `getWorldScopeCandidates` returns `[]` for this family (`src/shared/instances/instanceServiceCore.js:6215`) |
+| update.inPlace | YES | `updateProgram` (`src/services/serverUpdateService.js`), since Build 221 |
+| update.rollback | YES | `StagedFiles.recover` puts the old files back when an update fails |
+| backup.worldScope | YES | `getWorldScopeCandidates`: the world, the Nether and the End; `level-name` is read from server.properties |
 
 #### palworld
 
@@ -280,8 +280,8 @@ the code — or the reverse — fails the smoke.
 | version.detect | YES | `data/metadata.json` re-read (`src/shared/instances/instanceServiceCore.js:3070-3094`) |
 | version.detectFromArtifact | NO | nothing inspects the extracted FXServer tree; the value is whatever the installer wrote |
 | version.pin | NO | no durable version identity is compared by any later operation |
-| update.inPlace | NO | no FiveM branch in the update surface; only `/steamcmd/update*` exists (`agent/src/routes/instances.js:407-425`) |
-| update.rollback | NO | no rollback symbol in the update path |
+| update.inPlace | YES | `updateProgram` (`src/services/serverUpdateService.js`), since Build 221 |
+| update.rollback | YES | `StagedFiles.recover` puts the old files back when an update fails |
 | backup.worldScope | YES | `src/shared/instances/instanceServiceCore.js:6208-6214` |
 
 #### terraria
@@ -307,8 +307,8 @@ the code — or the reverse — fails the smoke.
 | version.detect | YES | `data/metadata.json` re-read (`src/shared/instances/instanceServiceCore.js:3070-3094`) |
 | version.detectFromArtifact | NO | nothing inspects the extracted TShock tree |
 | version.pin | NO | no durable version identity is compared by any later operation |
-| update.inPlace | NO | only `/steamcmd/update*` exists (`agent/src/routes/instances.js:407-425`) |
-| update.rollback | NO | no rollback symbol in the update path |
+| update.inPlace | YES | `updateProgram` (`src/services/serverUpdateService.js`), since Build 221 |
+| update.rollback | YES | `StagedFiles.recover` puts the old files back when an update fails |
 | backup.worldScope | YES | `src/shared/instances/instanceServiceCore.js:6210-6212` (`server/Worlds`, `server/tshock`, `tshock`) |
 
 #### valheim
@@ -336,7 +336,7 @@ the code — or the reverse — fails the smoke.
 | version.pin | YES | `steamAppId` and `steamBuildId` persisted and compared (`src/shared/instances/instanceServiceCore.js:605-611`, `:571,586,612`) |
 | update.inPlace | YES | `executeSteamCmdUpdate` (`src/shared/instances/instanceServiceCore.js:543-612`); template metadata migration `:139-144`, `:519-541` |
 | update.rollback | NO | a failed update is reported but no build is restored |
-| backup.worldScope | NO | `getWorldScopeCandidates` returns `[]` for this family (`src/shared/instances/instanceServiceCore.js:6215`) |
+| backup.worldScope | YES | `getWorldScopeCandidates` from `STEAM_STATE_PATHS` |
 
 #### rust
 
@@ -363,7 +363,7 @@ the code — or the reverse — fails the smoke.
 | version.pin | YES | `steamAppId` and `steamBuildId` persisted and compared (`src/shared/instances/instanceServiceCore.js:605-611`, `:571,586,612`) |
 | update.inPlace | YES | `executeSteamCmdUpdate` (`src/shared/instances/instanceServiceCore.js:543-612`); template metadata migration `:139-144`, `:519-541` |
 | update.rollback | NO | a failed update is reported but no build is restored |
-| backup.worldScope | NO | `getWorldScopeCandidates` returns `[]` for this family (`src/shared/instances/instanceServiceCore.js:6215`) |
+| backup.worldScope | YES | `getWorldScopeCandidates` from `STEAM_STATE_PATHS` |
 
 #### cs2
 
@@ -390,7 +390,7 @@ the code — or the reverse — fails the smoke.
 | version.pin | YES | `steamAppId` and `steamBuildId` persisted and compared (`src/shared/instances/instanceServiceCore.js:605-611`, `:571,586,612`) |
 | update.inPlace | YES | `executeSteamCmdUpdate` (`src/shared/instances/instanceServiceCore.js:543-612`); template metadata migration `:139-144`, `:519-541` |
 | update.rollback | NO | a failed update is reported but no build is restored |
-| backup.worldScope | NO | `getWorldScopeCandidates` returns `[]` for this family (`src/shared/instances/instanceServiceCore.js:6215`) |
+| backup.worldScope | YES | `getWorldScopeCandidates` from `STEAM_STATE_PATHS` |
 
 #### hytale
 
@@ -415,8 +415,8 @@ the code — or the reverse — fails the smoke.
 | version.detect | YES | install metadata (`"metadata.json"`) |
 | version.detectFromArtifact | NO | the version is not re-read from the installed JAR |
 | version.pin | NO | not a SteamCMD family |
-| update.inPlace | NO | AnxOS does not update Hytale; the official `start.sh` applies updates staged by the server's own `/update` system |
-| update.rollback | NO | no AnxOS update path |
+| update.inPlace | YES | `updateHytale` (`src/services/serverUpdateService.js`) runs the server's own `update download` and `update apply` |
+| update.rollback | NO | Hytale's own updater decides; AnxHost only offers the backup it took |
 | backup.worldScope | YES | `getWorldScopeCandidates` returns `server/Server/universe` |
 
 <!-- contract-matrix:end -->

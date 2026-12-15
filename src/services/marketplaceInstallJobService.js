@@ -24,6 +24,7 @@ const MARKETPLACE_JOB_TYPE_PATTERN = /^marketplace\.[a-z][a-z0-9:-]{0,63}(\.[a-z
 const MARKETPLACE_JOB_TYPES = Object.freeze({
   INSTALL: "marketplace.install",
   STEAMCMD_UPDATE: "marketplace.steamcmd-update",
+  SERVER_UPDATE: "marketplace.server-update",
 });
 
 // Installs carry large downloads; a fresh explicit request may legitimately run

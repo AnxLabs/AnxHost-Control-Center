@@ -534,9 +534,10 @@ async function handleRequest(request, response) {
   // was cut off mid-way and the app reported "Agent unavailable".
   const isDockerBuild = request.method === "POST" && /\/docker\/compose\/build$/.test(request.url || "");
   const isDockerDownload = request.method === "POST" && /\/docker\/(?:images?\/pull|compose\/(?:pull|up|recreate)|containers)$/.test(request.url || "");
+  const isBackupRun = request.method === "POST" && /\/backups(?:\/restore)?$/.test(request.url || "");
   const requestTimeoutMs = isSteamCmdUpdate
     ? Math.max(config.requestTimeoutMs, 2 * 60 * 60 * 1000 + 31 * 60 * 1000)
-    : isDockerBuild
+    : isDockerBuild || isBackupRun
     ? Math.max(config.requestTimeoutMs, 21 * 60 * 1000)
     : isLongInstallerOperation || isDockerDownload
     ? Math.max(config.requestTimeoutMs, 11 * 60 * 1000)

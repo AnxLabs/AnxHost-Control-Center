@@ -57,7 +57,7 @@ These exist and you can try them, but they're newer and less tested. Treat them 
 | 🌐 **AnxNet** | Your own private network (explained below). New in the 2.0 builds and still being tested across real networks. |
 | ✨ **AI assistant** | Optional and **off by default**. An Owner turns it on in Settings. |
 | 📱 **Phone Access** | Use the AnxHost web app on your phone, on your home network. |
-| 🧩 **Mods and game updates** | The Mod Manager handles Minecraft mods from Modrinth only. Game updates can be applied for SteamCMD games (like Palworld); others are check-only. Hytale runs on Linux computers only. |
+| 🧩 **Mods and game updates** | The Mod Manager handles Minecraft mods from Modrinth only. Updates can be installed for every game server AnxHost installs. Hytale runs on Linux computers only. |
 
 The full list of caveats is in [Known Limitations](docs/KNOWN_LIMITATIONS.md).
 

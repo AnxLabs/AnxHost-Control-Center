@@ -1583,10 +1583,11 @@ async function assertFailedMarketplaceInstallRetainsInstanceAndRetriesReuse() {
   try {
     global.fetch = async (url) => {
       const href = String(url);
-      if (href.startsWith("https://runtime.fivem.net/artifacts/fivem/build_proot_linux/master/")) {
-        return makeTextResponse('<a href="10000-abc123/fx.tar.xz">fx.tar.xz</a>');
+      if (href === "https://changelogs-live.fivem.net/api/changelog/versions/linux/server") {
+        const versions = { recommended: "10000", recommended_download: "https://cfx-downloads.akamaized.net/prod/abc123/fx.tar.xz" };
+        return { ...makeTextResponse(JSON.stringify(versions)), json: async () => versions };
       }
-      if (href === "https://runtime.fivem.net/artifacts/fivem/build_proot_linux/master/10000-abc123/fx.tar.xz") {
+      if (href === "https://cfx-downloads.akamaized.net/prod/abc123/fx.tar.xz") {
         return {
           ok: true,
           status: 200,
@@ -2525,16 +2526,8 @@ async function assertSharedTemplateInstallFlowMatrix() {
       if (href.includes("api.github.com/repos/Pryaxis/TShock/releases/latest")) {
         return jsonResponse({ tag_name: "v5.2.4", assets: [{ name: "TShock-linux-x64.zip", browser_download_url: "https://mock.local/tshock.zip", size: 12 }] });
       }
-      if (href === "https://runtime.fivem.net/artifacts/fivem/build_proot_linux/master/") {
-        return {
-          ok: true,
-          status: 200,
-          statusText: "OK",
-          url: href,
-          headers: { get: () => "text/html" },
-          text: async () => '<a href="12345-fx/fx.tar.xz">fx.tar.xz</a>',
-          arrayBuffer: async () => Buffer.from(""),
-        };
+      if (href === "https://changelogs-live.fivem.net/api/changelog/versions/linux/server") {
+        return jsonResponse({ recommended: "12345", recommended_download: "https://cfx-downloads.akamaized.net/prod/12345-fx/fx.tar.xz" });
       }
       if (href === "https://fill.papermc.io/v3/projects/velocity/versions") {
         return jsonResponse({ versions: [{ version: { id: "3.4.0" } }] });
@@ -2542,7 +2535,7 @@ async function assertSharedTemplateInstallFlowMatrix() {
       if (href === "https://fill.papermc.io/v3/projects/velocity/versions/3.4.0/builds") {
         return jsonResponse([{ id: 500, channel: "STABLE", downloads: { "server:default": { name: "velocity.jar", url: "https://mock.local/velocity.jar" } } }]);
       }
-      if (href === "https://mock.local/tshock.zip" || href === "https://mock.local/velocity.jar" || href === "https://mock.local/mojang/server.jar" || href.includes("runtime.fivem.net/artifacts/fivem/build_proot_linux/master/12345-fx/fx.tar.xz")) {
+      if (href === "https://mock.local/tshock.zip" || href === "https://mock.local/velocity.jar" || href === "https://mock.local/mojang/server.jar" || href === "https://cfx-downloads.akamaized.net/prod/12345-fx/fx.tar.xz") {
         return binaryResponse(`asset:${href}`);
       }
       if (href === "https://codeload.github.com/citizenfx/cfx-server-data/tar.gz/refs/heads/master") {

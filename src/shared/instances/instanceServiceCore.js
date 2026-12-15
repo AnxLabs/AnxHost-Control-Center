@@ -1012,7 +1012,7 @@ async function executeSteamCmdUpdate(instanceId, request = {}) {
   } catch (error) {
     // Refusals before anything ran (wrong state, bad session) are not alerts.
     // A failed pre-update backup is: the update was cancelled because of it.
-    if (/^STEAMCMD_(?:UPDATE_FAILED|UPDATE_TIMEOUT|UPDATE_NOT_CONFIRMED|UPDATE_BUILD_UNVERIFIED|UPDATE_NOT_APPLIED|UPDATE_ARTIFACTS_MISSING|NETWORK_UNAVAILABLE|AUTHORIZATION_FAILED|APP_ID_INVALID|MISSING|SPAWN_FAILED|PROCESS_ERROR|PRE_UPDATE_BACKUP_FAILED)$/.test(String(error?.code || ""))) {
+    if (/^STEAMCMD_(?:UPDATE_FAILED|UPDATE_TIMEOUT|UPDATE_NOT_CONFIRMED|UPDATE_BUILD_UNVERIFIED|UPDATE_NOT_APPLIED|UPDATE_ARTIFACTS_MISSING|NETWORK_UNAVAILABLE|AUTHORIZATION_FAILED|APP_ID_INVALID|MISSING|SPAWN_FAILED|PROCESS_ERROR|PRE_UPDATE_BACKUP_FAILED|PRE_UPDATE_BACKUP_TOO_LARGE|PRE_UPDATE_BACKUP_DISK_FULL)$/.test(String(error?.code || ""))) {
       // A SteamCMD that was stopped part-way may have changed files already:
       // "left on build X" is only claimed when nothing says otherwise.
       const interrupted = error.code === "STEAMCMD_UPDATE_TIMEOUT" && !isSteamInstallConsistent(error.stateFlagsAfter);
@@ -1022,6 +1022,25 @@ async function executeSteamCmdUpdate(instanceId, request = {}) {
       emitInstanceEvent("update.failed", { instanceId: String(instanceId), message });
     }
     throw error;
+  }
+}
+
+async function readShippedSettings(config, installDirectory) {
+  const kept = [];
+  for (const relative of STEAM_SHIPPED_SETTINGS[config.steamAppId] || []) {
+    const filePath = path.join(installDirectory, relative);
+    const stats = await fs.lstat(filePath).catch(() => null);
+    if (stats?.isFile() && stats.size <= 1024 * 1024) kept.push({ filePath, content: await fs.readFile(filePath) });
+  }
+  return kept;
+}
+
+// After SteamCMD ended, however it ended. Best effort: the update's own result
+// stays the answer.
+async function restoreShippedSettings(kept) {
+  for (const { filePath, content } of kept) {
+    const current = await fs.readFile(filePath).catch(() => null);
+    if (!current || !current.equals(content)) await atomicWriteManagedFile(filePath, content, {}).catch(() => {});
   }
 }
 
@@ -1068,18 +1087,26 @@ async function executeSteamCmdUpdateUnobserved(instanceId, request = {}) {
   if (request.backupBeforeUpdate === true) {
     if (typeof preUpdateBackupProvider !== "function") throw createInstanceError("STEAMCMD_PRE_UPDATE_BACKUP_UNAVAILABLE", 409);
     Object.assign(session.updateState, { stage: "backup", label: "Backing up the server before the update...", updatedAt: nowIso() });
+    let nothingToBackUp = false;
     try {
       const created = await preUpdateBackupProvider(config.id, { buildIdBefore });
       const backup = created?.backup || created;
-      preUpdateBackup = backup?.id ? { id: backup.id, name: backup.name || backup.id, createdAt: backup.createdAt || nowIso(), buildIdBefore } : null;
+      nothingToBackUp = created?.nothingToBackUp === true;
+      preUpdateBackup = backup?.id ? { id: backup.id, name: backup.name || backup.id, createdAt: backup.createdAt || nowIso(), buildIdBefore, scope: backup.type === "world" ? "saves" : "full" } : null;
     } catch (error) {
       if (!sessionStillLive()) throw cancelledBeforeStart("backup");
-      throw createInstanceError("STEAMCMD_PRE_UPDATE_BACKUP_FAILED", 422, { causeCode: error?.code || null, buildIdBefore });
+      // Its own code: the owner can free space, or choose to update without one.
+      const reason = {
+        BACKUP_SOURCE_LIMIT_EXCEEDED: "STEAMCMD_PRE_UPDATE_BACKUP_TOO_LARGE",
+        BACKUP_DISK_SPACE_INSUFFICIENT: "STEAMCMD_PRE_UPDATE_BACKUP_DISK_FULL",
+      }[error?.code] || "STEAMCMD_PRE_UPDATE_BACKUP_FAILED";
+      throw createInstanceError(reason, 422, { causeCode: error?.code || null, buildIdBefore });
     }
     // The backup is kept: it is a valid copy of the untouched server.
     if (!sessionStillLive()) throw cancelledBeforeStart("backup");
-    if (!preUpdateBackup) throw createInstanceError("STEAMCMD_PRE_UPDATE_BACKUP_FAILED", 422, { causeCode: "BACKUP_NOT_RECORDED", buildIdBefore });
+    if (!preUpdateBackup && !nothingToBackUp) throw createInstanceError("STEAMCMD_PRE_UPDATE_BACKUP_FAILED", 422, { causeCode: "BACKUP_NOT_RECORDED", buildIdBefore });
   }
+  const ownSettings = await readShippedSettings(config, installDirectory);
   const timeoutMs = Math.min(STEAMCMD_UPDATE_TIMEOUT_MAX_MS, Math.max(INSTALLER_TIMEOUT_MIN_MS, Number(request.timeoutMs) || STEAMCMD_UPDATE_TIMEOUT_MAX_MS));
   const stallTimeoutMs = Math.min(timeoutMs, STEAMCMD_UPDATE_STALL_TIMEOUT_MS);
   const startedAt = Date.now(); let stdout = ""; let stderr = ""; let timedOut = false; let stalled = false; let cancelled = false;
@@ -1107,7 +1134,7 @@ async function executeSteamCmdUpdateUnobserved(instanceId, request = {}) {
     const clearTimers = () => { clearTimeout(timer); if (stallTimer) clearTimeout(stallTimer); };
     child.once("error", (error) => { clearTimers(); reject(createInstanceError(error?.code === "ENOENT" ? "STEAMCMD_MISSING" : "STEAMCMD_PROCESS_ERROR", 500, { causeCode: error?.code || null })); });
     settleBoundedChild(child, (exitCode, signal) => { clearTimers(); resolve({ exitCode, signal }); });
-  }), { deadlineMs: timeoutMs + STEAMCMD_LOCK_DEADLINE_MARGIN_MS }).finally(() => { session.child = null; session.cancel = null; });
+  }).finally(() => restoreShippedSettings(ownSettings)), { deadlineMs: timeoutMs + STEAMCMD_LOCK_DEADLINE_MARGIN_MS }).finally(() => { session.child = null; session.cancel = null; });
   locked.catch(() => {});
   // A cancel while queued answers now instead of after the other SteamCMD
   // task; when this update's turn comes, the check above refuses to spawn.
@@ -3287,12 +3314,17 @@ function findMinecraftVersionInObject(value, depth = 0) {
 }
 
 function inferNeoForgeMinecraftVersion(value) {
-  const literal = parseMinecraftVersion(value);
+  const text = String(value || "");
+  const literal = text.match(/\b1\.\d+(?:\.\d+)?\b/)?.[0];
   if (literal) {
     return literal;
   }
-  const modern = String(value || "").match(/^(\d{2})\.(\d+)\./);
-  return modern ? `1.${Number.parseInt(modern[1], 10)}.${Number.parseInt(modern[2], 10)}` : null;
+  // 21.1.x is for Minecraft 1.21.1; since Minecraft 26, 26.1.2.x is for 26.1.2.
+  const modern = text.match(/^(\d{2})\.(\d+)\.(\d+)/);
+  if (!modern) return null;
+  const [major, minor, patch] = modern.slice(1).map(Number);
+  if (major >= 26) return `${major}.${minor}${patch ? `.${patch}` : ""}`;
+  return `1.${major}${minor ? `.${minor}` : ""}`;
 }
 
 function parseBuildNumber(value) {
@@ -4592,6 +4624,12 @@ async function detectInstanceVersion(config, options = {}) {
   const family = inferGameFamily(config);
   if (family === "hytale") {
     return detectHytaleVersion(config);
+  }
+  // A proxy runs no Minecraft version of its own. Its jar does not name its
+  // build, and "Manifest-Version: 1.0" was read as Minecraft 1.0, so what the
+  // install or update recorded stays.
+  if (/^(?:velocity|waterfall|bungeecord)$/i.test(String(config.templateId || config.serverSoftware || ""))) {
+    return { ...config, detectedVersionAt: nowIso(), versionCacheVersion: VERSION_CACHE_VERSION };
   }
   // Minecraft version parsing only applies to Minecraft (or unrecognised)
   // servers. On other games it read unrelated numbers from logs and config
@@ -5916,6 +5954,19 @@ function updateInstance(instanceId, payload = {}) {
   return withInstanceStateLock(instanceId, () => updateInstanceLocked(instanceId, payload));
 }
 
+function normalizePreUpdateBackup(value) {
+  if (!value || typeof value !== "object" || !/^[\w.-]{1,160}$/.test(String(value.id || ""))) return null;
+  const text = (entry) => (entry ? String(entry).slice(0, 80) : null);
+  return {
+    id: String(value.id),
+    name: text(value.name) || String(value.id),
+    createdAt: text(value.createdAt),
+    scope: value.scope === "saves" ? "saves" : "full",
+    fromVersion: text(value.fromVersion),
+    toVersion: text(value.toVersion),
+  };
+}
+
 async function updateInstanceLocked(instanceId, payload = {}) {
   const current = await loadInstanceConfig(instanceId);
   if (isServiceManaged(current)) {
@@ -6015,6 +6066,8 @@ async function updateInstanceLocked(instanceId, payload = {}) {
     buildDate: payload.buildDate !== undefined ? (payload.buildDate ? String(payload.buildDate).slice(0, 80) : null) : current.buildDate,
     detectedVersionAt: payload.detectedVersionAt !== undefined ? payload.detectedVersionAt : current.detectedVersionAt,
     versionCacheVersion: payload.versionCacheVersion !== undefined ? payload.versionCacheVersion : current.versionCacheVersion,
+    // The backup taken before the last update, for Roll Back Update.
+    ...(payload.preUpdateBackup !== undefined ? { preUpdateBackup: normalizePreUpdateBackup(payload.preUpdateBackup) } : {}),
     connectionHost: payload.connectionHost !== undefined ? (payload.connectionHost ? String(payload.connectionHost).slice(0, 255) : null) : current.connectionHost,
     primaryPort: payload.primaryPort !== undefined
       ? (() => {
@@ -6660,7 +6713,11 @@ async function startInstanceImpl(instanceId, options = {}) {
       : "The instance cannot start until installation completes.";
     throw error;
   }
-  config = await repairScriptLauncherCommand(config);
+  // The repairs below fix a server's own start command. An installer's command
+  // is exact: "java -jar neoforge-installer.jar" was taken for a damaged one and
+  // replaced, or refused, so Forge and NeoForge could not be installed.
+  const installerRun = options.role === "installer";
+  if (!installerRun) config = await repairScriptLauncherCommand(config);
   const runtimeResolvedConfig = resolveInstanceJavaRuntime(config);
   if (runtimeResolvedConfig.executable !== config.executable || JSON.stringify(runtimeResolvedConfig.javaRuntime) !== JSON.stringify(config.javaRuntime)) {
     config = await saveStartRepair(config, { executable: runtimeResolvedConfig.executable, javaRuntime: runtimeResolvedConfig.javaRuntime });
@@ -6705,7 +6762,7 @@ async function startInstanceImpl(instanceId, options = {}) {
     throw error;
   }
 
-  config = await repairConfiguredServerJar(config);
+  if (!installerRun) config = await repairConfiguredServerJar(config);
   const workingDirectory = resolveRelativeManagedPath(config.id, config.workingDirectory, "data");
   assertExecutableAllowed(config.executable);
   await fs.mkdir(workingDirectory, { recursive: true });
@@ -6715,7 +6772,7 @@ async function startInstanceImpl(instanceId, options = {}) {
   if (options.role !== "installer") {
     await assertFiveMCanStart(config);
   }
-  const neoForgeRuntimeValidation = await validateNeoForgeRuntimeFiles(config);
+  const neoForgeRuntimeValidation = installerRun ? null : await validateNeoForgeRuntimeFiles(config);
   if (neoForgeRuntimeValidation?.ok === false) {
     await appendLog(config.id, "stderr", neoForgeRuntimeValidation.message).catch(() => {});
     const failedConfig = await updateRuntimeState(config.id, {
@@ -6972,7 +7029,9 @@ async function startInstanceImpl(instanceId, options = {}) {
     const failureReason = entry?.failureReason || "PROCESS_EXITED";
     const invalidCommandExit = isInvalidCommandExit(config, exitCode, failureReason);
     const runtimeMs = entry?.startedAt ? Date.now() - entry.startedAt : 0;
-    const earlyCleanExit = !requestedStop && Number(exitCode) === 0 && runtimeMs > 0 && runtimeMs < STARTUP_EARLY_EXIT_MS;
+    // An installer that ends quickly and cleanly did its work; only a server
+    // that does so never really started.
+    const earlyCleanExit = !requestedStop && !entry.installerRun && Number(exitCode) === 0 && runtimeMs > 0 && runtimeMs < STARTUP_EARLY_EXIT_MS;
 
     if (entry?.startupTimer) {
       clearTimeout(entry.startupTimer);
@@ -8354,8 +8413,49 @@ function getPalworldConfigCandidates(config = {}) {
 // SteamCMD template installs (data/server) and flat installs both resolve.
 // Minecraft and unrecognized games return no extra candidates and keep using
 // the generic candidates unchanged.
+// Where each Steam game of the catalog keeps what cannot be downloaded again:
+// worlds, player data, settings and add-ons, relative to its install folder.
+// Files and folders; what does not exist is skipped. The game itself is left
+// out on purpose: it is many GB and Steam delivers it again.
+const STEAM_STATE_PATHS = Object.freeze({
+  896660: ["saves", "BepInEx/config", "BepInEx/plugins"], // Valheim
+  258550: ["server", "oxide", "carbon", "HarmonyMods"], // Rust
+  730: ["game/csgo/cfg", "game/csgo/addons"], // Counter-Strike 2
+  2394010: ["Pal/Saved"], // Palworld
+  1829350: ["save-data"], // V Rising
+  2278520: ["savegame", "enshrouded_server.json"], // Enshrouded
+  1110390: ["Servers"], // Unturned
+  343050: ["saves"], // Don't Starve Together
+  1690800: ["FactoryGame/Saved"], // Satisfactory
+  294420: ["UserData", "Mods", "anxos-serverconfig.xml", "serverconfig.xml"], // 7 Days to Die
+  4020: ["garrysmod/cfg", "garrysmod/data", "garrysmod/addons", "garrysmod/sv.db"], // Garry's Mod
+  380870: ["Zomboid"], // Project Zomboid
+  376030: ["ShooterGame/Saved"], // ARK: Survival Evolved
+  2430930: ["ShooterGame/Saved"], // ARK: Survival Ascended
+  298740: ["world"], // Space Engineers
+  1963720: ["saves"], // Core Keeper
+});
+
+// Settings files Steam ships itself: "validate" would put the publisher's copy
+// back over the owner's, so an update restores the owner's.
+const STEAM_SHIPPED_SETTINGS = Object.freeze({
+  730: ["game/csgo/cfg/server.cfg", "game/csgo/cfg/autoexec.cfg"],
+  294420: ["serverconfig.xml"],
+  4020: ["garrysmod/cfg/server.cfg", "garrysmod/cfg/autoexec.cfg", "garrysmod/cfg/mapcycle.txt"],
+});
+
 function getWorldScopeCandidates(config = {}) {
+  // The Steam app says what the server is; its name may say anything.
+  const steamState = STEAM_STATE_PATHS[Number(config.steamAppId)];
+  if (steamState) {
+    const installDirectory = normalizeInstanceDataRelativePath(config.steamInstallDir, "server");
+    return steamState.map((entry) => path.posix.normalize(`${installDirectory}/${entry}`));
+  }
   const family = inferGameFamily(config);
+  if (family === "minecraft") {
+    // Paper and its relatives keep the Nether and the End next to the world.
+    return ["world", "world_nether", "world_the_end"];
+  }
   if (family === "palworld") {
     const installDirectory = getPalworldInstallDirectory(config);
     // The install directory defaults to "server", so the first candidate
@@ -8376,7 +8476,7 @@ function getWorldScopeCandidates(config = {}) {
     // locally deployed resources (resources/[local]) are the restorable state.
     // The artifact runtime (citizen/) and runtime cache are reproducible from
     // the original download, so world scope deliberately excludes them.
-    return ["server/txData", "server/resources/[local]", "txData", "resources/[local]"];
+    return ["server/txData", "server/resources/[local]", "server/server.cfg", "txData", "resources/[local]"];
   }
   if (family === "hytale") {
     // The official layout runs the server from data/server/Server, where it

@@ -34,8 +34,7 @@ const modrinthServer = { id: "cobble", provider: "modrinth", providerProjectId: 
   const newer = await marketplace.checkServerVersionUpdate(modrinthServer, { refresh: true });
   assert.deepStrictEqual(asked, ["modrinth-modpack"]);
   assert.strictEqual(newer.updateAvailable, true);
-  assert.strictEqual(newer.checkOnly, true, "detection only; nothing is applied");
-  assert(/installed 1\.5\.2/.test(newer.note) && /back up first/.test(newer.note) && /does not apply modpack updates yet/.test(newer.note), newer.note);
+  assert(/installed 1\.5\.2/.test(newer.note) && /replaces the pack's mods and settings files/.test(newer.note), newer.note);
   assert.strictEqual(newer.link, "https://modrinth.com/modpack/cobblemon-pack");
   console.log("  ok K2 newer version reported with label and link");
 

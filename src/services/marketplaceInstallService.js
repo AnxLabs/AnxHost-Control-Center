@@ -24,6 +24,7 @@ const longOperations = require("../shared/longOperationService");
 // SMOOTH-3011: reuse the established order-preserving bounded fan-out rather
 // than adding a second concurrency primitive.
 const { runWithConcurrency } = require("./fleetService");
+const serverUpdates = require("./serverUpdateService");
 const {
   MARKETPLACE_JOB_TYPES,
   mintMarketplaceJob,
@@ -1534,8 +1535,11 @@ function inferNeoForgeMinecraftVersion(version) {
   if (literal) {
     return literal;
   }
-  const modern = text.match(/^(\d{2})\.(\d+)\./);
-  return modern ? `1.${Number.parseInt(modern[1], 10)}.${Number.parseInt(modern[2], 10)}` : "";
+  const modern = text.match(/^(\d{2})\.(\d+)\.(\d+)/);
+  if (!modern) return "";
+  const [major, minor, patch] = modern.slice(1).map(Number);
+  if (major >= 26) return `${major}.${minor}${patch ? `.${patch}` : ""}`;
+  return `1.${major}${minor ? `.${minor}` : ""}`;
 }
 
 function safeArchivePath(entryPath) {
@@ -1684,7 +1688,23 @@ async function writeText(instanceId, filePath, content, agentConfig) {
   );
 }
 
+// A modpack update installs the new version with the functions below, but into
+// the update's work folder: nothing of the running version changes until the
+// whole pack is there.
+const modpackUpdates = new Map();
+const modpackUpdateKey = (instanceId, agentConfig) => `${agentConfig?.nodeId || ""}:${instanceId}`;
+
+// The owner's own files. A pack may bring defaults for them, which an update
+// must not put over the ones in use.
+const OWNER_FILES = /^(?:server\.properties|eula\.txt|ops\.json|whitelist\.json|banned-(?:ips|players)\.json|usercache\.json|user_jvm_args\.txt|server-icon\.png|metadata\.json|config\.json)$/i;
+
 async function writeBuffer(instanceId, filePath, buffer, agentConfig) {
+  const update = modpackUpdates.get(modpackUpdateKey(instanceId, agentConfig));
+  if (update) {
+    const root = String(filePath).split("/")[0];
+    if ((OWNER_FILES.test(filePath) || update.worldFolders.includes(root)) && await update.files.exists(root)) return undefined;
+    return update.files.stage(filePath, buffer);
+  }
   logMarketplaceInstallStep("Writing binary file.", { instanceId, filePath, bytes: Buffer.byteLength(buffer || Buffer.alloc(0)) });
   return withRetry(
     () => agentClient.writeInstanceFile(instanceId, filePath, Buffer.from(buffer).toString("base64"), {
@@ -1737,6 +1757,12 @@ function verifyDownloadedFileHash(buffer, hashes, context = {}) {
 }
 
 async function writeIfMissing(instanceId, filePath, buffer, agentConfig) {
+  const update = modpackUpdates.get(modpackUpdateKey(instanceId, agentConfig));
+  if (update) {
+    if (update.files.has(filePath)) return false;
+    await writeBuffer(instanceId, filePath, buffer, agentConfig);
+    return true;
+  }
   const exists = await withRetry(
     () => agentClient.instanceFileExists(instanceId, filePath, agentConfig),
     { label: "agent file exists", attempts: 3 }
@@ -3707,6 +3733,191 @@ async function resumeManualInstall(sessionId, options = {}) {
   }
 }
 
+// Whether version "wanted" of a loader is newer than the installed one.
+function isNewerLoader(wanted, installed) {
+  const numbers = (value) => (String(value || "").match(/\d+/g) || []).map(Number);
+  const [a, b] = [numbers(wanted), numbers(installed)];
+  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
+    if ((a[index] || 0) !== (b[index] || 0)) return (a[index] || 0) > (b[index] || 0);
+  }
+  return false;
+}
+
+// A pack version can need a newer loader than the server has.
+async function stageModpackRuntime(files, instance, subject, packDependencies, signal) {
+  const runtime = resolveModrinthDeclaredRuntime(packDependencies);
+  const installed = String(subject.modpackRecord.loaderVersion || instance.loaderVersion || instance.softwareVersion || "").replace(`${subject.minecraftVersion}-`, "");
+  if (!runtime || runtime.loader === "vanilla" || (installed && !isNewerLoader(runtime.loaderVersion, installed))) return {};
+  if (runtime.loader === "fabric") {
+    const serverInfo = await resolveServerJar(runtime);
+    const index = (instance.args || []).indexOf("-jar");
+    const jar = index >= 0 ? instance.args[index + 1] : instance.serverJar;
+    if (!/\.jar$/i.test(String(jar || ""))) throw serverUpdates.createUpdateError("AnxHost could not tell which jar file this server starts. Nothing was changed.", "SERVER_UPDATE_JAR_UNKNOWN");
+    await files.stage(jar, await fetchBuffer(serverInfo.url, serverInfo.fileName, { signal }));
+    return { loaderVersion: serverInfo.loaderVersion || runtime.loaderVersion };
+  }
+  if (runtime.loader === "forge" || runtime.loader === "neoforge") {
+    const { serverUpdateTools } = require("./marketplaceService");
+    const target = serverUpdateTools.getServerVersionCheckTarget({ serverSoftware: runtime.loader, minecraftVersion: runtime.minecraftVersion, loaderVersion: runtime.loaderVersion });
+    const plan = target && await serverUpdateTools.resolveServerProgramUpdate(target, { operation: "server-update" });
+    if (!plan || isNewerLoader(runtime.loaderVersion, plan.latest)) throw serverUpdates.createUpdateError(`This pack version needs ${runtime.loader} ${runtime.loaderVersion}, which could not be found. Nothing was changed.`, "SERVER_VERSION_UNAVAILABLE");
+    await serverUpdates.stageProgram(files, instance, target, plan, await serverUpdates.downloadProgram(plan.resolved, { signal }));
+    return { loaderVersion: plan.latest };
+  }
+  throw serverUpdates.createUpdateError(`This pack version needs ${runtime.loader} ${runtime.loaderVersion}, which AnxHost can't update on an existing server. Install the new pack version as a new server and copy the world over. Nothing was changed.`, "SERVER_UPDATE_LAYOUT_UNSUPPORTED");
+}
+
+async function updateModpackInstance({ instance, subject, target }, options) {
+  const { nodeId, agentConfig, signal, operationId, report, backupBeforeUpdate } = options;
+  const instanceId = instance.id;
+  if (!serverUpdates.isStopped(instance)) throw serverUpdates.createUpdateError("Stop this server before updating its files.", "SERVER_UPDATE_REQUIRES_STOPPED");
+  const files = new serverUpdates.StagedFiles(instanceId, agentConfig);
+  await files.recover();
+  const { serverUpdateTools } = require("./marketplaceService");
+  report("resolving", "Looking for the newest version of the modpack...", 2);
+  const latest = await serverUpdateTools.resolveLatestServerVersion(target);
+  if (!latest) throw serverUpdates.createUpdateError("The modpack has no version for this server's Minecraft version and loader any more. Nothing was changed.", "SERVER_VERSION_UNAVAILABLE");
+  const unchanged = { buildChanged: false, buildIdBefore: target.installedLabel, buildIdAfter: target.installedLabel, preUpdateBackup: null };
+  if (latest === target.installedVersion) return unchanged;
+  const record = subject.modpackRecord;
+  const oldMods = [...new Set([...(record.mods || []), ...(record.downloads || [])].map((entry) => String(entry?.file || "")).filter((file) => /^mods\/[^/]+$/.test(file)))];
+  // Without this list the old mods would stay beside the new ones, and the
+  // server would not start with two versions of a mod.
+  if (!oldMods.length) throw serverUpdates.createUpdateError("AnxHost has no record of which mods this pack installed, so it can't replace them safely. Install the new pack version as a new server and copy the world over.", "SERVER_UPDATE_RECORD_MISSING");
+  let preUpdateBackup = null;
+  if (backupBeforeUpdate) {
+    report("backup", "Backing up the server first...", 4);
+    preUpdateBackup = await serverUpdates.createPreUpdateBackup(instance, target.installedLabel, agentConfig);
+  }
+  throwIfInstallCancelled(signal);
+  const properties = await serverUpdates.readTextFrom(instanceId, agentConfig)("server.properties").catch(() => "");
+  const levelName = properties.match(/^\s*level-name\s*=\s*(.*?)\s*$/m)?.[1] || "world";
+  const key = modpackUpdateKey(instanceId, agentConfig);
+  await files.begin();
+  let records;
+  let versionPatch = {};
+  try {
+    modpackUpdates.set(key, { files, worldFolders: [levelName, "world", "world_nether", "world_the_end"] });
+    const payload = { providerProjectId: target.projectId, providerVersionId: latest, fileId: latest, minecraftVersion: target.minecraftVersion, loader: target.loader };
+    const progressState = { nodeId, instanceId, operationId, signal };
+    try {
+      records = target.provider === "modrinth"
+        ? await installModrinthPack(instanceId, payload, agentConfig, progressState)
+        : await installCurseForgePack(instanceId, payload, agentConfig, progressState);
+    } finally {
+      modpackUpdates.delete(key);
+    }
+    if (target.provider === "modrinth" && records.source?.packDependencies) {
+      versionPatch = await stageModpackRuntime(files, instance, subject, records.source.packDependencies, signal);
+    }
+    throwIfInstallCancelled(signal);
+    oldMods.filter((file) => !files.has(file)).forEach((file) => files.remove(file));
+    await files.stage("metadata.json", Buffer.from(`${JSON.stringify({
+      ...record,
+      providerVersionId: records.source?.modrinthVersion || records.source?.curseForgeFileId || latest,
+      providerFileId: records.source?.curseForgeFileId || record.providerFileId || "",
+      providerServerPackFileId: records.source?.curseForgeServerPackFileId || record.providerServerPackFileId || "",
+      modpackVersion: records.source?.modpackVersion || "",
+      loaderVersion: versionPatch.loaderVersion || record.loaderVersion || "",
+      updatedAt: new Date().toISOString(),
+      mods: records.mods,
+      downloads: records.downloads,
+      source: { ...(record.source || {}), ...(records.source || {}) },
+    }, null, 2)}\n`));
+  } catch (error) {
+    await files.recover();
+    if (isManualDownloadRequiredError(error)) {
+      throw serverUpdates.createUpdateError(`The new pack version contains ${error.details?.fileName || "a file"} that its author only allows to be downloaded by hand, so AnxHost can't update this server by itself. Nothing was changed.`, "SERVER_UPDATE_MANUAL_FILE", { fileName: error.details?.fileName || null });
+    }
+    throw error;
+  }
+  report("installing", "Replacing the pack's files...", 92, { canCancel: false });
+  await files.apply();
+  try {
+    if (target.provider === "curseforge" && normalizeLoader(target.loader) === "neoforge") {
+      await agentClient.repairNeoForgeRuntime(instanceId, { timeoutMs: 300000 }, agentConfig);
+    }
+    const startFile = (instance.args || []).map((value) => String(value).replace(/^\.\//, "")).find((value) => /^[\w][\w./ -]*\.(?:jar|sh|bat)$/i.test(value));
+    if (startFile && !(await files.exists(startFile))) {
+      throw serverUpdates.createUpdateError("The new pack version starts in a different way, so AnxHost put the old version back. Install the new version as a new server and copy the world over.", "SERVER_UPDATE_LAYOUT_UNSUPPORTED");
+    }
+    const toVersion = records.source?.modpackVersion || latest;
+    const patch = { ...versionPatch, ...(preUpdateBackup ? { preUpdateBackup: { ...preUpdateBackup, toVersion } } : {}) };
+    if (Object.keys(patch).length) await agentClient.updateInstance(instanceId, patch, agentConfig);
+    await files.finish();
+    return { buildChanged: true, buildIdBefore: target.installedLabel, buildIdAfter: toVersion, preUpdateBackup };
+  } catch (error) {
+    await files.recover();
+    throw error;
+  }
+}
+
+// "Update" for every kind of server: SteamCMD servers go to their own update,
+// the others to the one that fits what they are.
+async function updateServer(payload = {}) {
+  const instanceId = String(payload.instanceId || "").trim();
+  if (!instanceId) throw new MarketplaceInstallError("An instance is required.", "INVALID_INSTANCE_ID");
+  const { nodeId, agentConfig } = resolveMarketplaceInstallTarget({ nodeId: payload.nodeId || getSelectedNodeId(), operation: "server-update" });
+  const update = await serverUpdates.loadServerUpdate(instanceId, agentConfig);
+  if (update.instance.installerType === "steamcmd-native" || !update.target) return updateSteamCmdInstance(payload);
+  const controller = new AbortController();
+  const job = await mintMarketplaceJob({
+    type: MARKETPLACE_JOB_TYPES.SERVER_UPDATE,
+    target: { instanceId, nodeId },
+    idempotencyKey: payload.idempotencyKey ?? undefined,
+    timeoutMs: STEAMCMD_UPDATE_JOB_TIMEOUT_MS,
+    cancellationSupported: true,
+    cancel: async () => controller.abort(),
+    run: async ({ setStage }) => {
+      await setStage("executing");
+      return executeUpdateServer(update, { nodeId, agentConfig, controller, backupBeforeUpdate: payload.backupBeforeUpdate === true });
+    },
+  });
+  return job.result;
+}
+
+async function executeUpdateServer(update, { nodeId, agentConfig, controller, backupBeforeUpdate }) {
+  const instanceId = update.instance.id;
+  const operationId = `server-update-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`;
+  const now = new Date().toISOString();
+  longOperations.createOperation({
+    id: operationId,
+    kind: "marketplace-download",
+    nodeId,
+    lockKey: `marketplace-steamcmd-update:${nodeId}:${instanceId}`,
+    status: "running",
+    canCancel: true,
+    retryable: false,
+    rollbackSupported: false,
+    metadata: { id: operationId, instanceId, nodeId, name: "Update server files", type: "server-update", status: "running", stage: "Preparing", progress: 0, progressMode: "determinate", body: "Preparing the update.", logs: [], controller, canCancel: true, canRetry: false, createdAt: now, updatedAt: now },
+  });
+  longOperations.registerCancelHandler(operationId, () => controller.abort());
+  const report = (stage, message, percent, extra = {}) => emitProgress({ nodeId, instanceId, operationId, stage, message, percent, ...extra });
+  const options = { nodeId, agentConfig, signal: controller.signal, operationId, report, backupBeforeUpdate };
+  try {
+    const { kind } = update.target;
+    const result = kind.endsWith("-modpack") ? await updateModpackInstance(update, options)
+      : kind === "hytale" ? await serverUpdates.updateHytale(update.instance, update.target, options)
+        : await serverUpdates.updateProgram(update.instance, update.target, options);
+    const message = result.buildChanged ? `Updated to ${result.buildIdAfter}.` : "Server is already up to date.";
+    report("done", message, 100);
+    updateProviderInstallOperation(operationId, { status: "complete", stage: "Complete", body: message, progress: 100, canCancel: false, result });
+    return { operationId, instanceId, result };
+  } catch (error) {
+    const cancelled = controller.signal.aborted || /CANCEL/i.test(String(error?.code || ""));
+    updateProviderInstallOperation(operationId, {
+      status: cancelled ? "cancelled" : "failed",
+      stage: cancelled ? "Cancelled" : "Failed",
+      body: cancelled ? "Server update cancelled. Nothing was changed." : error.message || "The update failed.",
+      canCancel: false,
+      code: cancelled ? "SERVER_UPDATE_CANCELLED" : error.code || "SERVER_UPDATE_FAILED",
+      canRetry: false,
+    });
+    if (cancelled) throw serverUpdates.createUpdateError("Server update cancelled. Nothing was changed.", "SERVER_UPDATE_CANCELLED");
+    throw error;
+  }
+}
+
 // The exported updateSteamCmdInstance wrapper rides the durable V2-A job
 // lifecycle (V2-D install transactions) so every update is recorded and
 // reconciled as interrupted on a desktop restart. The real executor is
@@ -4248,6 +4459,7 @@ module.exports = {
   importManualInstallFile,
   marketplaceInstallEvents,
   resumeManualInstall,
+  updateServer,
   updateSteamCmdInstance,
   searchProviderPacks,
   getProviderPackVersions,

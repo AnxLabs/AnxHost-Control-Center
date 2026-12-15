@@ -6,14 +6,9 @@ instanceService.configureInstanceService({
   // Lazy: keeps a plain require of the instance service free of the alert store.
   onInstanceEvent: (event, details) => require("../notificationService").notify(event, details),
   // Lazy: the backup service itself requires this module.
-  createPreUpdateBackup: (instanceId, { buildIdBefore } = {}) => require("../backupService").createBackup({
-    instanceId,
-    type: "full",
-    // The server is stopped for the update, so the copy is at rest.
-    consistency: "crash",
+  createPreUpdateBackup: (instanceId, { buildIdBefore } = {}) => require("../backupService").createPreUpdateBackup(instanceId, {
     name: `Pre-update backup build ${buildIdBefore || "unknown"}`,
     createdBy: "steamcmd-update",
-    reason: "pre-update",
   }),
 });
 

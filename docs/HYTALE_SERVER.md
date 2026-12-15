@@ -50,7 +50,9 @@ Other behaviour:
 - **World backups** cover `server/Server/universe`.
 - **Updates** use Hytale's built-in updater (`/update check`, `/update download`, `/update apply --confirm`).
   - The official `start.sh` applies staged files on its exit code 8 and keeps config, saves and mods.
-  - AnxOS has no separate update path for Hytale.
+  - Since Build 221, **Update Server Files** runs this for you while the server is running: it backs up, sends
+    `update download`, waits until the files are staged, sends `update apply --confirm` and waits for the new version.
+    Nothing is applied when the download does not finish.
 - **Java:**
   - The launcher picks the first Java 25+ from the instance environment variable `ANXOS_HYTALE_JAVA`, `/usr/lib/jvm/temurin-25*`, `/usr/lib/jvm/java-25*`, `/srv/anxos/runtimes/*`, `/opt/java/*`, then `PATH`.
   - Without one it exits with a clear message instead of a JVM error.

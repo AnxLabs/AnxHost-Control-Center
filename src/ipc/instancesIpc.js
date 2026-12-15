@@ -436,13 +436,18 @@ function registerInstancesIpc() {
     return saveMinecraftProperties(payload.instanceId, payload.properties, payload);
   }));
   registerInstanceHandler("instances:checkSteamUpdate", async (_, payload = {}) => invokeInstanceOperation(() => { requirePermission("instance:read", payload.instanceId); return checkSteamCmdBuildUpdate(payload.instanceId, payload); }));
-  // Check-only update status for Paper, Vanilla, FiveM and Hytale servers: the
-  // installed version comes from the instance record on its node, the latest
+  // Update status for every server that Steam does not deliver: the installed version comes from the instance record on its node, the latest
   // from the same upstream resolvers the Marketplace installer uses.
   registerInstanceHandler("instances:checkServerUpdate", async (_, payload = {}) => invokeInstanceOperation(async () => {
     requirePermission("instance:read", payload.instanceId);
     const status = await getInstanceStatus(payload.instanceId, payload);
-    return checkServerVersionUpdate(status?.instance || status, { refresh: payload.refresh === true });
+    return checkServerVersionUpdate(status?.instance || status, {
+      refresh: payload.refresh === true,
+      readText: async (path) => {
+        const file = await readInstanceFile(payload.instanceId, path, payload);
+        return typeof file === "string" ? file : String(file?.content ?? "");
+      },
+    });
   }));
 
   registerInstanceHandler("instances:getSteamUpdateProgress", async (_, payload = {}) => invokeInstanceOperation(() => { requirePermission("instance:read", payload.instanceId); return getSteamCmdUpdateProgress(payload.instanceId, payload); }));

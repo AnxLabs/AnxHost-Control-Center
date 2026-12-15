@@ -51,6 +51,24 @@ AI page and Ollama:
   continues from what it has.
 - Agents older than Build 221 cannot manage Ollama or pass a GPU on; the app asks to update them.
 
+Server updates:
+
+- Paper, Purpur, Fabric, Forge, NeoForge and modpack servers stay on their Minecraft version. Only Vanilla moves to a
+  new release, which converts the world; an older version cannot open it afterwards.
+- A full backup before an update is limited to 512 MB, and 256 MB per file. A larger server gets its saves and settings
+  backed up instead. When those are too large as well, the update is refused unless the backup option is turned off.
+- Old Forge servers that start directly from a Forge jar, and modpack servers without a record of the pack's mods, are
+  refused with the reason. So is a new version that needs a newer Java than the computer has.
+- Hytale updates itself from inside the running server, so it has to be running and signed in.
+- Servers run by a system service (such as AnxRP) are checked only. Imported applications have no publisher to ask.
+- Scheduled updates during a restart are still for SteamCMD servers only.
+- Updates also work through an older Agent, but only a Build 221 Agent remembers the backup for Roll Back Update, backs
+  up servers over 512 MB, and shows a server as Stopped rather than Failed after an update with an installer.
+- Tested with real downloads on Windows: Paper, Purpur, Fabric, Forge, NeoForge, Waterfall and BungeeCord (updated and
+  started), one Modrinth modpack (updated and started), and the TShock and FiveM files (not started). Tested with
+  stand-ins only: Vanilla, Velocity, Factorio, Hytale and CurseForge modpacks use the same code but were not updated for
+  real. The larger SteamCMD backup was not repeated with a real SteamCMD update, and nothing was updated on Linux.
+
 ## Build 220
 
 - **Not tested on several real computers yet:** Blueprints across computers, Compare
@@ -274,7 +292,7 @@ AI page and Ollama:
 
 ## Game Server Updates, Mods, Alerts and Sign-in (Builds 208–209)
 
-- **Applying updates is SteamCMD-only.** Paper, Vanilla, FiveM and Hytale get check-only update badges; applying those updates stays manual.
+- **Updates of servers other than SteamCMD ones** were check-only until Build 221. See Build 221 above.
 - **One SteamCMD job runs per node at a time.** Other updates on that node wait.
 - **Backup before update is optional.** **Roll Back Update** can only restore a backup that was taken before the update.
 - **Scheduled restarts update SteamCMD servers only when that option is turned on.**
@@ -388,7 +406,7 @@ already performed.
   SteamCMD runs, and says why.
 - **Moving servers between computers** was verified between two Agents on
   one PC, not between two machines.
-- **Modpack updates** are detected and shown; AnxOS does not apply them.
+- **Modpack updates** can be installed since Build 221, for the same Minecraft version and loader.
 - **The AnxNet edge** (relay and public gateway) was verified as its own
   process on loopback only. It has not run on a public server; that opens
   public ports and needs the owner's approval

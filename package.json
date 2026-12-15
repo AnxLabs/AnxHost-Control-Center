@@ -211,6 +211,8 @@
     "phasex:ui-qa": "node scripts/phasex-ui-qa.js",
     "mobile:ui-qa": "node scripts/mobile-ui-qa.js",
     "server-version-checks:smoke": "node scripts/server-version-checks-smoke.js",
+    "server-update:smoke": "node scripts/server-update-smoke.js",
+    "server-updates:ui-qa": "node scripts/server-updates-ui-qa.js",
     "fleet-update-view:smoke": "node scripts/fleet-update-view-smoke.js",
     "webhook-alerts:smoke": "node scripts/webhook-alerts-smoke.js",
     "backup-before-update:smoke": "node scripts/backup-before-update-smoke.js",

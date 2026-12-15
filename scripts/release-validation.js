@@ -129,6 +129,7 @@ const TIERS = {
     ["node", ["scripts/steamcmd-auto-update-smoke.js"]],
     ["node", ["scripts/mod-manager-smoke.js"]],
     ["node", ["scripts/server-version-checks-smoke.js"]],
+    ["node", ["scripts/server-update-smoke.js"]],
     ["node", ["scripts/fleet-update-view-smoke.js"]],
     ["node", ["scripts/webhook-alerts-smoke.js"]],
     ["node", ["scripts/backup-before-update-smoke.js"]],
@@ -221,6 +222,8 @@ const TIERS = {
     ["node", ["scripts/build220-ui-qa.js"]],
     // Build 221 AI page against a stand-in Ollama.
     ["node", ["scripts/ai-page-ui-qa.js"]],
+    // Build 221: updates of every other kind of server, with a faked download site.
+    ["node", ["scripts/server-updates-ui-qa.js"]],
     // Build 219-B: each Sharing provider shows its own address (AnxHost Relay vs Playit).
     ["node", ["scripts/relay-attribution-ui-qa.js"]],
     ["node", ["scripts/agent-game-config-route-smoke.js"]],
@@ -314,6 +317,7 @@ const TIERS = {
     ["node", ["scripts/steamcmd-auto-update-smoke.js"]],
     ["node", ["scripts/mod-manager-smoke.js"]],
     ["node", ["scripts/server-version-checks-smoke.js"]],
+    ["node", ["scripts/server-update-smoke.js"]],
     ["node", ["scripts/fleet-update-view-smoke.js"]],
     ["node", ["scripts/webhook-alerts-smoke.js"]],
     ["node", ["scripts/backup-before-update-smoke.js"]],

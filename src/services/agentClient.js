@@ -34,6 +34,8 @@ const DEFAULT_BACKEND_MODE = "local";
 const DEFAULT_AGENT_URL = "http://127.0.0.1:47131";
 const REQUEST_TIMEOUT_MS = 30000;
 const FILE_WRITE_REQUEST_TIMEOUT_MS = 300000;
+// A backup of up to 512 MB is packed before the Agent answers.
+const BACKUP_REQUEST_TIMEOUT_MS = 20 * 60 * 1000;
 const FILE_WRITE_TIMEOUT_MS = FILE_WRITE_REQUEST_TIMEOUT_MS;
 const FILE_WRITE_RETRY_DELAY_MS = 250;
 const TRANSIENT_FILE_WRITE_ERROR_CODES = new Set(["UND_ERR_SOCKET", "ECONNRESET", "EPIPE"]);
@@ -3579,6 +3581,7 @@ async function createBackup(payload = {}, configOverride = null) {
   return requestJson("/api/v1/backups", {
     config: configOverride,
     method: "POST",
+    timeoutMs: BACKUP_REQUEST_TIMEOUT_MS,
     body: payload,
   });
 }
@@ -3587,6 +3590,7 @@ async function restoreBackup(payload = {}, configOverride = null) {
   return requestJson("/api/v1/backups/restore", {
     config: configOverride,
     method: "POST",
+    timeoutMs: BACKUP_REQUEST_TIMEOUT_MS,
     body: payload,
   });
 }

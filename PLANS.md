@@ -50,6 +50,23 @@ they run on the GPU. NVIDIA, AMD and CPU are equal; an existing native Ollama co
 **Also fixed:** dark grey panels in the light theme, in the Create Server form and five other places.
 `anxhost-theme-ui-qa` had missed them because it counted only nearly black panels.
 
+**Server updates for every game (added by the owner on 2026-12-15).** Until now only SteamCMD servers could be updated,
+and those with a backup failed above 512 MB.
+
+| Part | Where |
+| --- | --- |
+| Staged update: download, check, exchange by rename, undo, recover after a crash | `src/services/serverUpdateService.js` |
+| What a server is, its newest version, its download | `serverUpdateTools` in `marketplaceService.js` |
+| Modpacks; one entry point for all kinds | `updateServer` in `marketplaceInstallService.js` |
+| Backup before an update: full, else the saves | `createPreUpdateBackup` in `agent/src/services/backupService.js` |
+
+6. The app drives the update through routes every Agent already has, so computers with an older Agent can be updated too.
+7. Only the server's program is exchanged. A server never changes its Minecraft version, except Vanilla.
+8. Servers run by a system service are checked only.
+
+Evidence: `server-update-smoke` (7 groups), `server-updates-ui-qa` (7, real app and real Agent), and
+`server-update-real-install` with real downloads on Windows. What was not tested: `docs/KNOWN_LIMITATIONS.md`.
+
 **Out of scope:** model catalog (Build 222), other AI servers, chat apps, AMD usage graphs, Vulkan settings.
 
 **Evidence:** `ollama-service-smoke` (15), `ai-page-ui-qa` (11, real app and real Agent, stand-in Ollama), and one run of

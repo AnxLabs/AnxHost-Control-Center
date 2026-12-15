@@ -635,6 +635,19 @@ async function readInstanceConfigSnapshot(instancePath) {
   }
 }
 
+// "level-name" in server.properties names the world folder; a backup that only
+// knew "world" left a renamed world out.
+async function readMinecraftWorldNames(instancePath) {
+  const properties = await fs.readFile(path.join(instancePath, "data", "server.properties"), "utf8").catch(() => "");
+  const name = properties.match(/^\s*level-name\s*=\s*(.*?)\s*$/m)?.[1];
+  if (!name || name === ".") return [];
+  try {
+    return ["", "_nether", "_the_end"].map((suffix) => assertSafeArchiveEntryName(`data/${name}${suffix}`));
+  } catch {
+    return [];
+  }
+}
+
 async function getSourcePaths(instancePath, type) {
   if (type !== "world") {
     return ["."];
@@ -655,12 +668,15 @@ async function getSourcePaths(instancePath, type) {
       return [];
     }
   });
-  const candidates = [...new Set([...perGameCandidates, ...GENERIC_WORLD_SOURCE_CANDIDATES])];
+  const candidates = [...new Set([...perGameCandidates, ...await readMinecraftWorldNames(instancePath), ...GENERIC_WORLD_SOURCE_CANDIDATES])];
 
   const existing = [];
   for (const candidate of candidates) {
     const source = path.join(instancePath, candidate);
-    if (await fs.stat(source).then((stats) => stats.isDirectory(), () => false)) {
+    // "World" and "world" are one folder on Windows; it is archived once.
+    if (process.platform === "win32" && existing.some((other) => other.toLowerCase() === candidate.toLowerCase())) continue;
+    // Some games keep their settings in single files.
+    if (await fs.stat(source).then((stats) => stats.isDirectory() || stats.isFile(), () => false)) {
       existing.push(candidate);
     }
   }
@@ -1438,6 +1454,30 @@ async function performCreateBackup(payload = {}) {
   }
   const retention = await pruneRetention(instanceId, payload.retention || {});
   return { backup: metadata, retention, restart: restartAfterBackup || IDLE_RESTART_REPORT };
+}
+
+// The rollback point of an update. A full copy when the server fits in a
+// backup. Most Steam servers do not (the game alone is many GB), and their
+// game files can be downloaded again, so then the saves and settings are kept.
+// Until Build 221 the size refusal stopped the update itself.
+async function createPreUpdateBackup(instanceId, { name, createdBy } = {}) {
+  // The server is stopped for the update, so the copy is at rest.
+  const request = { instanceId, consistency: "crash", createdBy, reason: "pre-update" };
+  try {
+    return await createBackup({ ...request, type: "full", name });
+  } catch (error) {
+    if (error?.code !== "BACKUP_SOURCE_LIMIT_EXCEEDED") throw error;
+  }
+  try {
+    return await createBackup({ ...request, type: "world", name: `${name} (saves and settings)` });
+  } catch (error) {
+    if (error?.code !== "WORLD_PATH_NOT_FOUND") throw error;
+    // A game whose folders are known and that has none of them yet was never
+    // played. For any other server, not finding its saves is not an answer.
+    const config = await readInstanceConfigSnapshot(await getInstancePath(instanceId));
+    if (!config || instanceService.getWorldScopeCandidates(config).length === 0) throw error;
+    return { backup: null, nothingToBackUp: true };
+  }
 }
 
 async function createBackup(payload = {}) {
@@ -2334,6 +2374,7 @@ module.exports = {
     },
   },
   createBackup,
+  createPreUpdateBackup,
   deleteBackup,
   deleteSchedule,
   getBackupDownload,

@@ -32,6 +32,7 @@ const path = require("path");
 const contract = require("../src/shared/gameAdapterContract");
 const manager = require("../src/shared/gameServerConfigManager");
 const installerRegistry = require("../src/services/marketplaceInstallerRegistry");
+const { SERVER_UPDATE_TEMPLATES } = require("../src/services/marketplaceService").serverUpdateTools;
 const instanceService = require("../src/shared/instances/instanceServiceCore");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -92,6 +93,8 @@ function sampleConfig(entry) {
     game: entry.family,
     tags: Array.isArray(template.tags) ? template.tags : [],
     serverSoftware: null,
+    // As the installer records it for a Steam game.
+    ...(template.installer?.appId ? { steamAppId: template.installer.appId, steamInstallDir: template.installer.installDir } : {}),
   };
 }
 
@@ -527,7 +530,12 @@ async function deriveAll() {
       expectsSteamCmd,
       `In-place update support for "${entry.family}" must match its installer type.`,
     );
-    capabilities[entry.family]["update.inPlace"] = supported ? contract.STATUS.YES : contract.STATUS.NO;
+    // Servers Steam does not deliver: serverUpdateService updates every template
+    // listed here. It puts the old files back when an update fails; Hytale's
+    // own updater works inside the server and leaves that to Hytale.
+    const ownUpdate = Object.values(SERVER_UPDATE_TEMPLATES).includes(entry.templateId);
+    capabilities[entry.family]["update.inPlace"] = supported || ownUpdate ? contract.STATUS.YES : contract.STATUS.NO;
+    capabilities[entry.family]["update.rollback"] = ownUpdate && entry.family !== "hytale" ? contract.STATUS.YES : contract.STATUS.NO;
   }
 
   // The family list in this smoke must match the shipped adapter list.
@@ -801,7 +809,8 @@ function testValidatorRefusesMalformedSections(derived) {
 // stronger than proving it with a synthetic one.
 function testValidatorTeeth(derived) {
   for (const family of CONFIG_ADAPTER_FAMILIES) {
-    const base = definitionFor(family, derived);
+    const definition = definitionFor(family, derived);
+    const base = { ...definition, capabilities: { ...definition.capabilities, "update.rollback": false } };
 
     const extended = contract.validateAdapterContract(base, {
       requiredCapabilities: [...contract.REQUIRED_CAPABILITIES, "update.rollback"],
@@ -809,7 +818,7 @@ function testValidatorTeeth(derived) {
     assert.strictEqual(
       extended.ok,
       false,
-      `With update.rollback required, "${family}" must be refused (no adapter has a rollback path).`,
+      `With update.rollback required, "${family}" must be refused when it does not offer it.`,
     );
     assert.deepStrictEqual(extended.missingRequired, ["update.rollback"]);
     assert(extended.codes.includes("CAPABILITY_MISSING"));

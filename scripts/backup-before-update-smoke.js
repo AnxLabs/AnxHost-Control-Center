@@ -56,6 +56,76 @@ async function preUpdateBackupChecks() {
   assert.strictEqual((await backupService.listBackups({ instanceId: "valheim-backup" })).backups.length, 1, "No backup unless asked.");
 }
 
+// Every Steam game is larger than a backup may be (Rust and Palworld were
+// refused on a real server). The update must still get its rollback point.
+async function largeServerChecks() {
+  const core = require("../src/shared/instances/instanceServiceCore");
+  const templates = require("../config/marketplace-templates.json").filter((template) => template.installerType === "steamcmd-native");
+  const update = async (id) => {
+    const session = await instanceService.beginSteamCmdUpdateSession(id, { operationId: `${id}-op` });
+    const error = await instanceService.executeSteamCmdUpdate(id, { operationId: `${id}-op`, token: session.token, backupBeforeUpdate: true }).catch((caught) => caught);
+    await instanceService.closeInstallationSession(id, { operationId: `${id}-op`, token: session.token }).catch(() => {});
+    return error.code;
+  };
+  const reachedSteamCmd = /^STEAMCMD_(?:MISSING|SPAWN_FAILED|PROCESS_ERROR)$/;
+  for (const template of templates) {
+    const id = `big-${template.id}`;
+    await createSteamInstance(id);
+    const data = path.join(instanceRoot, id, "data");
+    const configPath = path.join(instanceRoot, id, "config.json");
+    // The name must not decide what the server is.
+    const config = { ...JSON.parse(fs.readFileSync(configPath, "utf8")), displayName: "Paper Forge", steamAppId: template.installer.appId };
+    fs.writeFileSync(configPath, JSON.stringify(config));
+    await fsp.writeFile(path.join(data, "server", "steamapps", `appmanifest_${template.installer.appId}.acf`), '"AppState"\n{\n\t"buildid"\t\t"41"\n}\n');
+    // 300 MB without using the disk: one file over the limit for a single file.
+    const handle = await fsp.open(path.join(data, "server", "game.pak"), "w");
+    await handle.truncate(300 * 1024 * 1024);
+    await handle.close();
+    const candidates = core.getWorldScopeCandidates(config);
+    assert(candidates.length > 0, `${template.id} says where its saves are`);
+
+    assert.match(await update(id), reachedSteamCmd, `${template.id}: never played, so nothing to back up, and the update runs`);
+    assert.strictEqual((await backupService.listBackups({ instanceId: id })).backups.length, 0);
+
+    const save = /\.[a-z]+$/.test(candidates[0]) ? candidates[0] : `${candidates[0]}/world.sav`;
+    await fsp.mkdir(path.dirname(path.join(data, save)), { recursive: true });
+    await fsp.writeFile(path.join(data, save), "my world");
+    assert.match(await update(id), reachedSteamCmd, `${template.id}: the update runs`);
+    const [backup] = (await backupService.listBackups({ instanceId: id })).backups;
+    assert.deepStrictEqual([backup.type, backup.reason], ["world", "pre-update"], `${template.id}: saves and settings are kept`);
+    const names = backupService._test.parseTarEntries(fs.readFileSync(path.join(process.env.AGENT_BACKUP_ROOT, backup.archiveName))).entries.map((entry) => entry.name);
+    assert(names.includes(`data/${save}`) && !names.some((name) => name.includes("game.pak")), `${template.id}: ${names.join(", ")}`);
+
+    await fsp.writeFile(path.join(data, save), "broken");
+    await backupService.restoreBackup({ backupId: backup.id, instanceId: id, confirmOverwrite: true });
+    assert.strictEqual(fs.readFileSync(path.join(data, save), "utf8"), "my world");
+    assert(fs.existsSync(path.join(data, "server", "game.pak")), "restoring saves leaves the game files alone");
+    await fsp.rm(path.join(instanceRoot, id), { recursive: true, force: true });
+  }
+
+  // Saves over the limit: refused with its own reason, before SteamCMD.
+  await createSteamInstance("huge-saves");
+  const saves = path.join(instanceRoot, "huge-saves", "data", "server", "saves");
+  await fsp.mkdir(saves, { recursive: true });
+  const handle = await fsp.open(path.join(saves, "world.db"), "w");
+  await handle.truncate(300 * 1024 * 1024);
+  await handle.close();
+  assert.strictEqual(await update("huge-saves"), "STEAMCMD_PRE_UPDATE_BACKUP_TOO_LARGE");
+  await fsp.rm(path.join(instanceRoot, "huge-saves"), { recursive: true, force: true });
+}
+
+async function renamedMinecraftWorld() {
+  await instanceService.createInstance({ id: "renamed-world", displayName: "Paper", type: "minecraft-paper", templateId: "minecraft-paper", executable: "java", args: ["-jar", "paper.jar"] });
+  const data = path.join(instanceRoot, "renamed-world", "data");
+  for (const folder of ["Island", "Island_nether", "Island_the_end"]) {
+    await fsp.mkdir(path.join(data, folder), { recursive: true });
+    await fsp.writeFile(path.join(data, folder, "level.dat"), folder);
+  }
+  await fsp.writeFile(path.join(data, "server.properties"), "motd=x\nlevel-name=Island\n");
+  const { backup } = await backupService.createBackup({ instanceId: "renamed-world", type: "world" });
+  assert.deepStrictEqual([...backup.sourcePaths].sort(), ["data/Island", "data/Island_nether", "data/Island_the_end"], "A world backup has the renamed world and its Nether and End.");
+}
+
 async function failedBackupBlocksUpdate() {
   const core = require("../src/shared/instances/instanceServiceCore");
   let spawnedAfterFailure = false;
@@ -66,7 +136,7 @@ async function failedBackupBlocksUpdate() {
     instanceService.executeSteamCmdUpdate("valheim-backup", { operationId: "backup-smoke-op3", token: session.token, backupBeforeUpdate: true }),
     (error) => {
       spawnedAfterFailure = /STEAMCMD_MISSING|SPAWN/.test(error.code);
-      return error.code === "STEAMCMD_PRE_UPDATE_BACKUP_FAILED" && error.causeCode === "BACKUP_DISK_SPACE_INSUFFICIENT";
+      return error.code === "STEAMCMD_PRE_UPDATE_BACKUP_DISK_FULL" && error.causeCode === "BACKUP_DISK_SPACE_INSUFFICIENT";
     },
     "A failed backup must stop the update before SteamCMD runs.",
   );
@@ -136,6 +206,8 @@ function contractChecks() {
 
 async function main() {
   await preUpdateBackupChecks();
+  await largeServerChecks();
+  await renamedMinecraftWorld();
   await failedBackupBlocksUpdate();
   await rollbackPointChecks();
   await scheduleDefaults();

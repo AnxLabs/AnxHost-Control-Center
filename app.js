@@ -17409,13 +17409,15 @@ function updateInstanceActionButtons() {
     button.disabled = busy || !hasInstancesBridge || !isFiveMSetupRequired(selectedInstance);
   });
   document.querySelectorAll("[data-steam-rollback]").forEach((button) => {
-    const rollback = isSteamCmdUpdateInstance(selectedInstance) ? selectedInstance?.steamPreUpdateBackup : null;
-    const available = Boolean(rollback?.id) && desktopApiState.hasBackups;
+    const rollback = getServerRollbackPoint(selectedInstance);
+    const available = Boolean(rollback) && desktopApiState.hasBackups;
     button.hidden = !available;
     button.disabled = busy || !available;
-    button.title = available
-      ? `Restore ${rollback.name || rollback.id}, taken before the update to build ${rollback.buildIdAfter || "unknown"}.`
-      : "";
+    // A server too large for a full backup has its saves only.
+    button.textContent = rollback?.scope === "saves" ? "Restore Saves" : "Roll Back Update";
+    button.title = !available ? "" : rollback.scope === "saves"
+      ? `Restore the saves and settings from before the update to ${rollback.updatedTo}. The game files stay on the new version.`
+      : `Restore ${rollback.name || rollback.id}, taken before the update to ${rollback.updatedTo}.`;
   });
 
   document.querySelectorAll('[data-instance-action="sign-in"]').forEach((button) => {
@@ -17434,26 +17436,27 @@ function updateInstanceActionButtons() {
   // load any); other games have no add-on adapter yet.
   window.AnxServerView?.syncAddonTab(selectedInstance);
   document.querySelectorAll('[data-instance-action="update-steam"]').forEach((button) => {
-    const supported = selectedInstance?.installerType === "steamcmd-native" && Number.isInteger(Number(selectedInstance?.steamAppId));
+    const { supported, requiresRunning } = getServerUpdateSupport(selectedInstance);
     const running = isInstanceRunning(selectedInstance);
     button.hidden = !supported;
-    button.disabled = busy || running || !hasInstancesBridge || !supported || typeof desktopApiState.api?.marketplace?.updateSteamServer !== "function";
+    button.disabled = busy || running !== requiresRunning || !hasInstancesBridge || !supported || typeof desktopApiState.api?.marketplace?.updateSteamServer !== "function";
     button.textContent = instanceActionRequestInFlight ? "Updating..." : "Update Server Files";
-    button.title = running
-      ? "Stop this server before updating its files."
-      : busy ? "Wait for the current instance operation to finish." : "Validate and update this server with SteamCMD.";
+    button.title = requiresRunning && !running ? "Start this server first: it updates itself from the inside."
+      : running && !requiresRunning ? "Stop this server before updating its files."
+        : busy ? "Wait for the current instance operation to finish."
+          : isSteamCmdUpdateInstance(selectedInstance) ? "Validate and update this server with SteamCMD." : "Install the newest version of this server's files.";
   });
   document.querySelectorAll("[data-steam-update-badge]").forEach((badge) => {
     const supported = isSteamCmdUpdateInstance(selectedInstance);
     if (supported) refreshSteamUpdateCheck(selectedInstance);
     const check = supported ? getSteamUpdateCheck(selectedInstance) : null;
     if (!supported && isServerVersionCheckable(selectedInstance)) {
-      // Paper / Vanilla / FiveM / Hytale: same badge, check-only.
+      // Servers Steam does not deliver: same badge, their own check.
       refreshServerVersionCheck(selectedInstance);
       const versionCheck = getServerVersionCheck(selectedInstance);
       badge.hidden = versionCheck?.updateAvailable !== true;
       badge.title = versionCheck?.updateAvailable === true
-        ? `${versionCheck.note} Update the server files manually${versionCheck.link ? ` (${versionCheck.link})` : ""}.`
+        ? `${versionCheck.note} ${versionCheck.checkOnly ? "Update it where its system service is managed." : `${versionCheck.requiresRunning ? "Keep the server running" : "Stop the server"}, then use Update Server Files.`}`
         : "";
       return;
     }
@@ -17472,12 +17475,13 @@ function updateInstanceActionButtons() {
     }
   });
   document.querySelectorAll("[data-steam-update-check]").forEach((button) => {
-    const supported = isSteamCmdUpdateInstance(selectedInstance) && typeof desktopApiState.api?.instances?.checkSteamUpdate === "function";
-    const checking = supported && isSteamUpdateCheckInFlight(selectedInstance);
+    const steam = isSteamCmdUpdateInstance(selectedInstance);
+    const supported = steam ? typeof desktopApiState.api?.instances?.checkSteamUpdate === "function" : getServerUpdateSupport(selectedInstance).supported;
+    const checking = supported && (steam ? isSteamUpdateCheckInFlight(selectedInstance) : serverVersionChecks.get(getSteamUpdateCheckKey(selectedInstance))?.inFlight === true);
     button.hidden = !supported;
     button.disabled = !supported || checking;
     button.textContent = checking ? "Checking..." : "Check for Update";
-    button.title = "Ask Steam for the latest build now.";
+    button.title = steam ? "Ask Steam for the latest build now." : "Ask the publisher for the newest version now.";
   });
   document.querySelectorAll("[data-steam-branch]").forEach((button) => {
     const supported = isSteamCmdUpdateInstance(selectedInstance) && typeof desktopApiState.api?.instances?.setSteamBranch === "function";
@@ -24069,16 +24073,55 @@ function getLatestBackupForInstance(instanceId) {
     .sort((left, right) => String(right.createdAt || "").localeCompare(String(left.createdAt || "")))[0] || null;
 }
 
-// Restores the backup taken right before the last SteamCMD update, through the
-// normal restore flow (its confirmations, safety snapshot and restart choice).
+// What the owner is told before an update: what changes, what stays, and what
+// happens when it fails. It differs per kind of server.
+function describeServerUpdateConfirmation(instance, label) {
+  const common = {
+    computer: getInstanceNodeLabel(instance),
+    servers: `${label} stays stopped until the update finishes. Other servers keep running.`,
+  };
+  if (isSteamCmdUpdateInstance(instance)) {
+    return {
+      message: `${label} must remain stopped while SteamCMD validates and updates its files. Saves, configuration, backups, and mods are preserved.`,
+      impact: {
+        ...common,
+        what: "Downloads and checks the server's game files with SteamCMD.",
+        data: "Kept. Saves, configuration, backups and mods are preserved.",
+        ifFails: "With the backup option on, the previous files or (for a server over 512 MB) the saves and settings can be put back.",
+      },
+    };
+  }
+  const check = getServerVersionCheck(instance) || {};
+  const newer = check.latestVersion ? ` to ${check.kind === "paper" || check.kind === "purpur" || check.kind === "bungeecord" ? "build " : ""}${check.kind?.endsWith("-modpack") ? "the newest pack version" : check.latestVersion}` : "";
+  if (check.requiresRunning) {
+    return {
+      message: `${label} downloads the new version itself and then restarts into it. Players are disconnected while it restarts.`,
+      impact: { ...common, servers: `${label} restarts; its players are disconnected. Other servers keep running.`, what: `Updates the server${newer}.`, data: "Kept. Worlds, settings and mods stay.", ifFails: "The server keeps its current version, and its console says why." },
+    };
+  }
+  const data = check.kind === "minecraft-release" ? "Kept. The new Minecraft version converts the world on its first start, and an older version can't open it after that."
+    : check.kind?.endsWith("-modpack") ? "Worlds and server settings are kept, and so are mods you added yourself. The pack's own mods and its settings files are replaced."
+      : "Kept. Worlds, settings, plugins and mods stay.";
+  return {
+    message: `${label} must remain stopped while its files are updated${newer}.`,
+    impact: { ...common, what: `Updates the server${newer}.`, data, ifFails: "The old files are put back. With the backup option on, the server can also be restored later." },
+  };
+}
+
+// Restores the backup taken right before the last update, through the normal
+// restore flow (its confirmations, safety snapshot and restart choice).
 async function rollBackSteamUpdate() {
   const instance = findInstance();
-  const rollback = instance?.steamPreUpdateBackup;
-  if (!rollback?.id) {
+  const rollback = getServerRollbackPoint(instance);
+  if (!rollback) {
     showToast("No pre-update backup is recorded for this server.", "warning");
     return;
   }
   await restoreSelectedBackup({ id: rollback.id, name: rollback.name || rollback.id, instanceId: instance.id });
+  // The version went back too, so the last check no longer describes it.
+  const restored = findInstance(instance.id);
+  if (isSteamCmdUpdateInstance(restored)) refreshSteamUpdateCheck(restored, { force: true });
+  else if (restored) refreshServerVersionCheck(restored, { force: true });
 }
 
 async function restoreBackupForInstance(instanceId) {
@@ -24243,18 +24286,36 @@ async function configureBackupSchedule(instanceId) {
 const STEAM_UPDATE_CHECK_RENDERER_TTL_MS = 10 * 60 * 1000;
 const steamUpdateChecks = new Map();
 
-// Check-only update status for non-SteamCMD Marketplace servers. Mirrors the
-// main-process target detection in marketplaceService (getServerVersionCheckTarget)
-// closely enough to decide whether to ask; the main process decides for real.
+// Update status of the servers Steam does not deliver. This only decides
+// whether to ask; the main process knows what the server really is
+// (getServerVersionCheckTarget in marketplaceService).
 const serverVersionChecks = new Map();
 
 function isServerVersionCheckable(instance) {
   if (!instance || isSteamCmdUpdateInstance(instance)) return false;
-  const software = String(instance.serverSoftware || "").toLowerCase();
-  const family = [instance.templateId, instance.game, instance.type, instance.displayName].map((value) => String(value || "")).join(" ").toLowerCase();
-  return (software === "paper" && Boolean(instance.minecraftVersion) && Boolean(instance.paperBuild))
-    || (software === "vanilla" && Boolean(instance.minecraftVersion))
-    || (/fivem|fxserver|hytale/.test(family) && Boolean(instance.serverVersion));
+  const identity = [instance.serverSoftware, instance.templateId, instance.game, instance.type, instance.loader].map((value) => String(value || "")).join(" ").toLowerCase();
+  return /minecraft|paper|purpur|vanilla|fabric|forge|quilt|velocity|waterfall|bungeecord|fivem|fxserver|hytale|terraria|tshock|factorio/.test(identity)
+    && !/docker|bedrock/.test(identity);
+}
+
+// Whether "Update Server Files" can update this server, and what it needs first.
+function getServerUpdateSupport(instance) {
+  if (isSteamCmdUpdateInstance(instance)) return { supported: true, requiresRunning: false };
+  const check = isServerVersionCheckable(instance) ? getServerVersionCheck(instance) : null;
+  return { supported: check?.supported === true && check.checkOnly !== true, requiresRunning: check?.requiresRunning === true };
+}
+
+function getServerRollbackPoint(instance) {
+  const rollback = isSteamCmdUpdateInstance(instance) ? instance?.steamPreUpdateBackup : instance?.preUpdateBackup;
+  return rollback?.id ? { ...rollback, updatedTo: rollback.toVersion || (rollback.buildIdAfter ? `build ${rollback.buildIdAfter}` : "the current version") } : null;
+}
+
+function describeServerVersionCheck(check) {
+  if (!check) return { message: "This server's update status could not be read. Try again later.", tone: "warning" };
+  if (check.updateAvailable === true) return { message: check.note, tone: "warning" };
+  if (check.updateAvailable === false) return { message: `Server files are up to date (${check.installedLabel || check.installedVersion}).`, tone: "success" };
+  if (check.error) return { message: `Could not check for updates (${check.error}). Try again later.`, tone: "warning" };
+  return { message: `The newest version is ${check.latestVersion}. The installed one is unknown; Update Server Files installs the newest.`, tone: "warning" };
 }
 
 function getServerVersionCheck(instance) {
@@ -24281,8 +24342,8 @@ async function refreshServerVersionCheck(instance, options = {}) {
   if (isNodeRequestCurrent(requestContext)) updateInstanceActionButtons();
 }
 
-// Fleet "Server Updates" panel (Nodes page): every SteamCMD server on every
-// enabled node, with its build status. It reads through the same per-node
+// Fleet "Server Updates" panel (Nodes page): every game server on every
+// enabled node, with its version status. It reads through the same per-node
 // instance list and update check as the instance view, and updates stopped
 // servers strictly one after another through the normal update flow.
 let serverUpdatesState = { rows: [], checkedAt: null, busy: false };
@@ -24292,13 +24353,18 @@ function summarizeServerUpdateRow(row) {
   if (row.updating) return { label: "Updating...", tone: "planned" };
   const check = row.check;
   if (!check) return { label: "Not checked (Agent update needed)", tone: "planned" };
+  if (check.kind) {
+    if (check.updateAvailable === true) return { label: check.checkOnly ? `${check.note} Update it where its system service is managed.` : check.requiresRunning ? `${check.note} Start it, then update it from its own page.` : check.note, tone: "warning" };
+    if (check.updateAvailable === false) return { label: `Up to date (${check.installedLabel || check.installedVersion})`, tone: "ok" };
+    return { label: check.error ? `Unknown (${check.error})` : "Installed version unknown", tone: "planned" };
+  }
   if (check.updateAvailable === true) return { label: `Update available: build ${check.latestBuildId} (installed ${check.installedBuildId})`, tone: "warning" };
   if (check.updateAvailable === false) return { label: `Up to date (build ${check.installedBuildId})`, tone: "ok" };
   return { label: check.error ? `Unknown (${check.error})` : "Unknown build", tone: "planned" };
 }
 
 function getServerUpdateCandidates(rows = serverUpdatesState.rows) {
-  return rows.filter((row) => !row.error && !row.running && row.check?.updateAvailable === true);
+  return rows.filter((row) => !row.error && !row.running && row.check?.updateAvailable === true && row.check.requiresRunning !== true && row.check.checkOnly !== true);
 }
 
 function renderServerUpdates(message = null) {
@@ -24320,7 +24386,7 @@ function renderServerUpdates(message = null) {
   if (!list) return;
   list.replaceChildren();
   if (!rows.length) {
-    list.appendChild(createTextElement("span", serverUpdatesState.checkedAt ? "No SteamCMD servers found on the enabled nodes." : "", "settings-inline-status"));
+    list.appendChild(createTextElement("span", serverUpdatesState.checkedAt ? "No servers that can be updated were found on the enabled nodes." : "", "settings-inline-status"));
     return;
   }
   rows.forEach((row) => {
@@ -24360,9 +24426,17 @@ async function refreshServerUpdates(options = {}) {
       rows.push({ nodeId: node.id, nodeName, instanceId: null, displayName: "(node)", error: "Node unavailable" });
       continue;
     }
-    for (const instance of instances.filter(isSteamCmdUpdateInstance)) {
+    for (const instance of instances.filter((entry) => isSteamCmdUpdateInstance(entry) || isServerVersionCheckable(entry))) {
       let check = null;
-      if (typeof api.instances.checkSteamUpdate === "function") {
+      if (!isSteamCmdUpdateInstance(instance)) {
+        try {
+          const response = await api.instances.checkServerUpdate(instance.id, { nodeId: node.id, refresh: options.refresh === true });
+          if (response?.ok !== false && response?.supported !== true) continue;
+          check = response?.ok !== false ? response : null;
+        } catch {
+          check = null;
+        }
+      } else if (typeof api.instances.checkSteamUpdate === "function") {
         try {
           const response = await api.instances.checkSteamUpdate(instance.id, { nodeId: node.id, refresh: options.refresh === true });
           check = response && response.ok !== false ? response : null;
@@ -24414,6 +24488,9 @@ async function updateStoppedServers() {
     row.updating = false;
   }
   serverUpdatesState.busy = false;
+  // The servers' own pages must not go on offering what was just installed.
+  steamUpdateChecks.clear();
+  serverVersionChecks.clear();
   const failed = results.filter((result) => !result.ok);
   showToast(failed.length
     ? `${results.length - failed.length} of ${results.length} servers updated. Failed: ${failed.map((result) => `${result.row.displayName} (${result.code})`).join(", ")}.`
@@ -24449,7 +24526,13 @@ function describeSteamUpdateCheck(check) {
 
 async function checkSelectedSteamUpdateNow() {
   const instance = findInstance();
-  if (!isSteamCmdUpdateInstance(instance)) return;
+  if (!isSteamCmdUpdateInstance(instance)) {
+    if (!isServerVersionCheckable(instance)) return;
+    await refreshServerVersionCheck(instance, { force: true, refresh: true });
+    const described = describeServerVersionCheck(getServerVersionCheck(instance));
+    showToast(described.message, described.tone);
+    return;
+  }
   await refreshSteamUpdateCheck(instance, { force: true, refresh: true });
   const { message, tone } = describeSteamUpdateCheck(getSteamUpdateCheck(instance));
   showToast(message, tone);
@@ -25823,9 +25906,21 @@ function getSteamCmdUpdateErrorMessage(error) {
     STEAMCMD_UPDATE_CONFLICT: "Another update is already running for this server.",
     STEAMCMD_UPDATE_CANCELLED: "Server update cancelled.",
     STEAMCMD_UPDATE_TIMEOUT: "SteamCMD did not finish before the update timeout.",
+    STEAMCMD_PRE_UPDATE_BACKUP_TOO_LARGE: "This server's saves are too large for a backup (512 MB), so nothing was updated. Copy them yourself if you need to, then update again with the backup option off. Steam updates don't change saves.",
+    STEAMCMD_PRE_UPDATE_BACKUP_DISK_FULL: "There isn't enough free disk space for the backup, so nothing was updated. Free some space, or update again with the backup option off.",
+    STEAMCMD_PRE_UPDATE_BACKUP_FAILED: "The backup before the update failed, so nothing was updated. Agents older than Build 221 can't back up servers over 512 MB: update this computer's Agent, or update again with the backup option off.",
+    STEAMCMD_UPDATE_NOT_CONFIRMED: "SteamCMD ended without confirming the update. Try again.",
+    STEAMCMD_UPDATE_NOT_APPLIED: "SteamCMD downloaded files, but this server's build did not change. Try again.",
+    STEAMCMD_UPDATE_ARTIFACTS_MISSING: "The update finished, but some server files are missing. Run the update again before you start the server.",
+    STEAMCMD_UPDATE_BUILD_UNVERIFIED: "The update finished, but its build could not be read. Run the update again.",
+    STEAMCMD_UPDATE_FAILED: "SteamCMD could not update this server. Its messages are in the Downloads list.",
     PATH_NOT_ALLOWED: "The saved server install directory is not safe. Review the instance configuration before retrying.",
   };
-  return messages[code] || getAgentErrorMessage(error, "Server files could not be updated.");
+  if (messages[code]) return messages[code];
+  // The updater for other servers explains its own refusals in full sentences.
+  const message = String(error?.message || "");
+  if (/^(?:SERVER_|DOWNLOAD_|JAVA_VERSION_)/.test(String(code || "")) && /\s/.test(message)) return message;
+  return getAgentErrorMessage(error, "Server files could not be updated.");
 }
 
 // ---------------------------------------------------------------------------
@@ -26477,15 +26572,9 @@ async function runInstanceAction(actionName, options = {}) {
     if (settings["general.confirmDestructiveActions"] !== false || isGuidedModeEnabled(settings)) {
       const choice = await createSecurityConfirmation({
         title: "Update server files?",
-        message: `${label} must remain stopped while SteamCMD validates and updates its files. Saves, configuration, backups, and mods are preserved.`,
-        impact: {
-          what: "Downloads and checks the server's game files with SteamCMD.",
-          computer: getInstanceNodeLabel(selectedInstance),
-          servers: `${label} stays stopped until the update finishes. Other servers keep running.`,
-          data: "Kept. Saves, configuration, backups and mods are preserved.",
-          ifFails: "With the backup option on, Roll Back Update puts the previous files back.",
-        },
+        ...describeServerUpdateConfirmation(selectedInstance, label),
         confirmLabel: "Update Server Files",
+        // Up to 512 MB everything is backed up; a larger server's saves and settings.
         checkboxLabel: "Back up the server first so this update can be rolled back (uses disk space)",
         checkboxChecked: true,
       });
@@ -26568,7 +26657,7 @@ async function runInstanceAction(actionName, options = {}) {
     } else if (actionName === "duplicate") {
       showToast(`Duplicating ${label}...`);
     } else if (actionName === "update-steam") {
-      showToast("Updating server files with SteamCMD...", "info");
+      showToast(isSteamCmdUpdateInstance(selectedInstance) ? "Updating server files with SteamCMD..." : "Updating server files...", "info");
     } else if (actionName === "start") {
       logInstanceLifecycle("start requested", { instanceId: targetInstanceId });
     }
@@ -26585,7 +26674,7 @@ async function runInstanceAction(actionName, options = {}) {
         : await desktopApiState.api.instances[actionName](targetInstanceId, getNodeScopedPayload(requestContext));
     if (actionResult?.ok === false) {
       const failure = actionResult.error || {};
-      throw Object.assign(new Error(failure.message || "SteamCMD update failed."), {
+      throw Object.assign(new Error(failure.friendlyMessage || failure.message || "The update failed."), {
         code: failure.code || "STEAMCMD_UPDATE_FAILED",
         details: failure.details || failure.technicalDetails || {},
       });
@@ -26593,13 +26682,19 @@ async function runInstanceAction(actionName, options = {}) {
     let steamUpdateRestarted = false;
     if (actionName === "update-steam") {
       const updateResult = actionResult?.result || {};
-      refreshSteamUpdateCheck(findInstance(targetInstanceId), { force: true });
-      const backupLabel = updateResult.preUpdateBackup?.id ? `\n\nRollback point: ${updateResult.preUpdateBackup.name}. Use Roll Back Update if this build misbehaves.` : "";
-      const buildLabel = `${updateResult.buildIdAfter ? `\n\nVerified Steam build: ${updateResult.buildIdAfter}` : ""}${backupLabel}`;
+      const steamServer = isSteamCmdUpdateInstance(selectedInstance);
+      if (steamServer) refreshSteamUpdateCheck(findInstance(targetInstanceId), { force: true });
+      const backupLabel = !updateResult.preUpdateBackup?.id ? ""
+        : updateResult.preUpdateBackup.scope === "saves"
+          ? `\n\nBackup: ${updateResult.preUpdateBackup.name}. The server is too large for a full backup, so it has the saves and settings.`
+          : `\n\nRollback point: ${updateResult.preUpdateBackup.name}. Use Roll Back Update if this build misbehaves.`;
+      const buildLabel = `${updateResult.buildIdAfter ? `\n\n${steamServer ? "Verified Steam build" : "Version"}: ${updateResult.buildIdAfter}` : ""}${backupLabel}`;
       const summary = updateResult.buildChanged === false
         ? `${label} is already up to date.${buildLabel}`
         : `${label} updated successfully.${buildLabel}`;
-      const restartAfterUpdate = await createSecurityConfirmation({
+      // A server that updates itself is already running again.
+      const alreadyRunning = getServerUpdateSupport(selectedInstance).requiresRunning;
+      const restartAfterUpdate = !alreadyRunning && await createSecurityConfirmation({
         title: updateResult.buildChanged === false ? "Server Already Up to Date" : "Update Complete",
         message: `${summary}\n\nThe server remains stopped. Start it now?`,
         confirmLabel: "Restart Server",
@@ -26651,7 +26746,9 @@ async function runInstanceAction(actionName, options = {}) {
                   ? "Server files updated and the server was started."
                   : actionResult?.result?.buildChanged === false
                     ? "Server is already up to date."
-                    : "Server files updated. The server remains stopped."
+                    : actionResult?.result?.restarted
+                      ? "Server updated and running again."
+                      : "Server files updated. The server remains stopped."
                 : `Instance ${actionName} request completed.`);
 
     if (actionName === "delete" || actionName === "forget") {
@@ -26675,6 +26772,10 @@ async function runInstanceAction(actionName, options = {}) {
       if (duplicatedId && refreshedInstances.some((instance) => instance.id === duplicatedId)) {
         selectInstance(duplicatedId, { refreshMetrics: true });
       }
+    }
+    if (actionName === "update-steam" && !isSteamCmdUpdateInstance(selectedInstance)) {
+      // After the list was read again: the check compares with the new version.
+      refreshServerVersionCheck(findInstance(targetInstanceId), { force: true });
     }
     if (actionName === "start") {
       logInstanceLifecycle("list result after start", {
@@ -26778,7 +26879,7 @@ async function runInstanceAction(actionName, options = {}) {
         });
       }
       if (["start", "stop", "restart", "update-steam"].includes(actionName)) {
-        finishInstanceOperation(targetInstanceId, resourceOperationType, "failed", getAgentErrorMessage(error, `Instance ${actionName} failed.`));
+        finishInstanceOperation(targetInstanceId, resourceOperationType, "failed", actionName === "update-steam" ? getSteamCmdUpdateErrorMessage(error) : getAgentErrorMessage(error, `Instance ${actionName} failed.`));
       }
       const refreshedInstances = await refreshInstances();
       if (actionName === "start") {

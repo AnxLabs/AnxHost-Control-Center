@@ -33,6 +33,10 @@ function createHarness() {
       { id: "palworld", displayName: "Palworld", installerType: "steamcmd-native", steamAppId: 2394010, state: "Stopped" },
       { id: "rust", displayName: "Rust", installerType: "steamcmd-native", steamAppId: 258550, state: "Running" },
       { id: "mc", displayName: "Minecraft", type: "minecraft-java", state: "Stopped" },
+      { id: "hytale", displayName: "Hytale", templateId: "hytale", state: "Stopped" },
+      { id: "mystery", displayName: "Old pack", game: "minecraft", state: "Stopped" },
+      { id: "service", displayName: "AnxRP", templateId: "fivem", type: "systemd-service", state: "Stopped" },
+      { id: "bot", displayName: "Bot", type: "node-app", state: "Stopped" },
     ],
     "node-b": [
       { id: "valheim", displayName: "Valheim", installerType: "steamcmd-native", steamAppId: 896660, state: "Stopped" },
@@ -55,6 +59,14 @@ function createHarness() {
       checkSteamUpdate: async (instanceId, payload) => {
         calls.check.push({ instanceId, ...payload });
         return checks[instanceId];
+      },
+      checkServerUpdate: async (instanceId, payload) => {
+        calls.check.push({ instanceId, ...payload });
+        return {
+          mc: { supported: true, kind: "paper", updateAvailable: true, installedVersion: "1", latestVersion: "2", note: "Paper build 2 is available." },
+          service: { supported: true, kind: "fivem", updateAvailable: true, checkOnly: true, note: "FXServer artifact 2 is available." },
+          hytale: { supported: true, kind: "hytale", updateAvailable: true, requiresRunning: true, note: "Hytale server 2 is available." },
+        }[instanceId] || { supported: false, updateAvailable: null };
       },
     },
     marketplace: {
@@ -82,8 +94,11 @@ function createHarness() {
   };
   vm.createContext(context);
   vm.runInContext([
+    "const steamUpdateChecks = new Map([['node-a:palworld', {}]]); const serverVersionChecks = new Map([['node-a:mc', {}]]);",
+    "this.remembered = () => steamUpdateChecks.size + serverVersionChecks.size;",
     "let serverUpdatesState = { rows: [], checkedAt: null, busy: false };",
     extractFunction("isSteamCmdUpdateInstance"),
+    extractFunction("isServerVersionCheckable"),
     extractFunction("summarizeServerUpdateRow"),
     extractFunction("getServerUpdateCandidates"),
     extractFunction("refreshServerUpdates"),
@@ -102,19 +117,23 @@ async function main() {
   assert.deepStrictEqual(calls.list, ["node-a", "node-b", "node-offline"], "Every enabled node is queried; disabled nodes are skipped.");
   assert(calls.check.every((call) => call.refresh === true && call.nodeId), "Check All forces a fresh lookup on the right node.");
   const rows = context.state().rows;
-  assert.deepStrictEqual(Array.from(rows, (row) => row.instanceId), ["palworld", "rust", "valheim", "cs2", null], "Only SteamCMD servers are listed, plus a row for an unreachable node.");
+  assert.deepStrictEqual(Array.from(rows, (row) => row.instanceId), ["palworld", "rust", "mc", "hytale", "service", "valheim", "cs2", null], "Every server that can be updated is listed, plus a row for an unreachable node.");
   assert.strictEqual(rows.find((row) => row.instanceId === null).error, "Node unavailable");
   assert.match(context.summarize(rows[0]).label, /Update available: build 2 \(installed 1\)/);
-  assert.match(context.summarize(rows[2]).label, /Up to date \(build 9\)/);
+  assert.match(context.summarize(rows.find((row) => row.instanceId === "valheim")).label, /Up to date \(build 9\)/);
+  assert.strictEqual(context.summarize(rows.find((row) => row.instanceId === "mc")).label, "Paper build 2 is available.");
+  assert.match(context.summarize(rows.find((row) => row.instanceId === "service")).label, /Update it where its system service is managed/);
+  assert.match(context.summarize(rows.find((row) => row.instanceId === "hytale")).label, /Start it, then update it/);
 
   await context.updateStopped();
-  assert.deepStrictEqual(calls.update.map((call) => `${call.nodeId}/${call.instanceId}`), ["node-a/palworld", "node-b/cs2"], "Only stopped servers with an update are updated; running ones are skipped.");
+  assert.deepStrictEqual(calls.update.map((call) => `${call.nodeId}/${call.instanceId}`), ["node-a/palworld", "node-a/mc", "node-b/cs2"], "Only stopped servers with an update are updated; running ones are skipped, and so is one that updates itself while it runs.");
   assert.strictEqual(peak(), 1, "Servers are updated strictly one at a time.");
   assert(calls.update.every((call) => call.backupBeforeUpdate === true), "Fleet updates ask for a backup first.");
   const toast = calls.toasts.at(-1);
   assert.strictEqual(toast.tone, "warning");
-  assert.match(toast.message, /1 of 2 servers updated\. Failed: CS2 \(STEAMCMD_NETWORK_UNAVAILABLE\)/, "A failure does not stop the queue and is reported.");
+  assert.match(toast.message, /2 of 3 servers updated\. Failed: CS2 \(STEAMCMD_NETWORK_UNAVAILABLE\)/, "A failure does not stop the queue and is reported.");
   assert.strictEqual(context.state().busy, false);
+  assert.strictEqual(context.remembered(), 0, "The servers' own pages ask again instead of offering the installed version.");
 
   const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
   assert(html.includes("data-server-updates-panel") && html.includes('data-server-updates-action="update-stopped" disabled'), "The panel sits on the Nodes page with Update disabled until there is something to update.");

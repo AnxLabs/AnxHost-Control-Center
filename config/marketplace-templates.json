@@ -1138,7 +1138,7 @@
           "restartPolicy": "never"
         },
         "installMetadata": {
-          "source": "runtime.fivem.net Windows FXServer artifacts",
+          "source": "Cfx.re recommended Windows FXServer artifact",
           "notes": "Installs the FXServer artifact plus the official cfx-server-data resources (spawnmanager, mapmanager, map, and default gamemode). A Cfx.re license key must be added to server.cfg before start."
         }
       }
@@ -1165,7 +1165,7 @@
     "manualStartMessage": "FiveM requires a real Cfx.re license key in server.cfg before startup.",
     "installMetadata": {
       "method": "fivem-artifact",
-      "source": "runtime.fivem.net Linux FXServer artifacts",
+      "source": "Cfx.re recommended Linux FXServer artifact",
       "notes": "Requires tar with xz support. Installs the FXServer artifact plus the official cfx-server-data resources (spawnmanager, mapmanager, map, and default gamemode). A Cfx.re license key must be added to server.cfg before start."
     },
     "configNotes": "Edit server.cfg and replace CHANGE_ME_FIVEM_LICENSE_KEY with a valid Cfx.re license key before starting.",
@@ -2556,6 +2556,7 @@
     "downloads": [
       {
         "type": "url",
+        "resolver": "factorio",
         "url": "https://factorio.com/get-download/stable/headless/linux64",
         "destination": "data/factorio.tar.xz",
         "fileName": "factorio.tar.xz",

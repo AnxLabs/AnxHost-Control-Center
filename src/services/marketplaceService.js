@@ -1942,8 +1942,13 @@ function inferNeoForgeMinecraftVersion(version) {
   if (literal) {
     return literal;
   }
-  const modern = text.match(/^(\d{2})\.(\d+)\./);
-  return modern ? `1.${Number.parseInt(modern[1], 10)}.${Number.parseInt(modern[2], 10)}` : "";
+  // NeoForge 21.1.x is for Minecraft 1.21.1 and 21.0.x for 1.21. Since
+  // Minecraft dropped the "1.", 26.1.2.x is for 26.1.2 and 26.3.0.x for 26.3.
+  const modern = text.match(/^(\d{2})\.(\d+)\.(\d+)/);
+  if (!modern) return "";
+  const [major, minor, patch] = modern.slice(1).map(Number);
+  if (major >= 26) return `${major}.${minor}${patch ? `.${patch}` : ""}`;
+  return `1.${major}${minor ? `.${minor}` : ""}`;
 }
 
 // PaperMC's API exposes the minimum Java major each game version runs on. Read
@@ -2030,6 +2035,7 @@ async function resolvePaperProjectDownload(download, options = {}, context = {})
         checksum: serverDownload.checksums?.sha256 || null,
         sha256: normalizeHexDigest(serverDownload.checksums?.sha256, 64),
         size: serverDownload.size || null,
+        javaMinimum: getPaperJavaMinimum(versionEntries.find((entry) => entry?.version?.id === version)) || null,
       };
     }
   }
@@ -2172,10 +2178,38 @@ async function resolveNeoForgeDownload(download, options = {}, context = {}) {
   };
 }
 
-async function resolveBungeeCordDownload() {
+// BungeeCord publishes its builds as GitHub releases ("build/b2118"), with a
+// digest. The fixed link is the fallback; it does not say which build it is.
+async function resolveBungeeCordDownload(download = {}, options = {}, context = {}) {
+  try {
+    const resolved = await resolveGithubReleaseDownload({ repo: "SpigotMC/BungeeCord", assetPattern: "^BungeeCord\\.jar$" }, options, context);
+    const build = String(resolved.version).match(/(\d+)$/)?.[1];
+    if (build) return { ...resolved, version: build, build };
+  } catch (error) {
+    if (options.requireVersion) throw error;
+  }
   return {
     url: BUNGEECORD_JAR_URL,
     version: "latest",
+  };
+}
+
+// Factorio's stable headless server for Linux, with the SHA-256 its publisher lists.
+async function resolveFactorioDownload(download = {}, options = {}, context = {}) {
+  const releases = await fetchJson("https://factorio.com/api/latest-releases", "Factorio version lookup", context);
+  const version = String(releases?.stable?.headless || "");
+  if (!/^\d{1,3}(?:\.\d{1,4}){2}$/.test(version)) {
+    throw createMarketplaceStepError("Unable to resolve the Factorio server version.", "DOWNLOAD_RESOLVE_FAILED", { ...context, url: "https://factorio.com/api/latest-releases", message: "Factorio did not list a stable headless version." });
+  }
+  const sums = await fetchTextWithDetails("https://factorio.com/download/sha256sums/", "Factorio checksum lookup", context).catch(() => null);
+  const line = String(sums?.body || "").split(/\r?\n/).find((entry) => {
+    const name = entry.trim().split(/\s+/)[1] || "";
+    return name === `factorio-headless_linux_${version}.tar.xz` || name === `factorio_headless_x64_${version}.tar.xz`;
+  });
+  return {
+    url: `https://factorio.com/get-download/${version}/headless/linux64`,
+    version,
+    sha256: normalizeHexDigest(line?.trim().split(/\s+/)[0], 64),
   };
 }
 
@@ -2209,31 +2243,35 @@ async function resolveGithubReleaseDownload(download, options = {}, context = {}
     url: asset.browser_download_url,
     version: release?.tag_name || "latest",
     size: asset.size || null,
+    sha256: normalizeHexDigest(asset.digest, 64),
   };
 }
 
+// The build Cfx.re recommends. Their old artifact listing pages are gone
+// (they lead to the documentation); this is the address their own download
+// page reads, and it names the download of each build.
 async function resolveFiveMDownload(download = {}, options = {}, context = {}) {
   const windows = download.resolver === "fivem-windows" || download.platform === "windows";
   const fileName = windows ? "server.zip" : "fx.tar.xz";
-  const listingUrl = windows
-    ? "https://runtime.fivem.net/artifacts/fivem/build_server_windows/master/"
-    : "https://runtime.fivem.net/artifacts/fivem/build_proot_linux/master/";
-  const { body: html } = await fetchTextWithDetails(listingUrl, "FiveM artifact lookup", context);
-  const hrefPattern = windows ? /href="([^"]+server\.zip)"/gi : /href="([^"]+fx\.tar\.xz)"/gi;
-  const hrefs = [...html.matchAll(hrefPattern)].map((match) => match[1]);
-  const href = hrefs[0];
-  if (!href) {
+  const versionsUrl = `https://changelogs-live.fivem.net/api/changelog/versions/${windows ? "win32" : "linux"}/server`;
+  const versions = await fetchJson(versionsUrl, "FiveM artifact lookup", context);
+  const version = String(versions?.recommended || "");
+  let url = null;
+  try {
+    url = new URL(String(versions?.recommended_download || ""));
+  } catch {
+    url = null;
+  }
+  const trusted = url?.protocol === "https:" && (url.hostname === "cfx-downloads.akamaized.net" || url.hostname.endsWith(".fivem.net"));
+  if (!/^\d{3,9}$/.test(version) || !trusted || !url.pathname.endsWith(`/${fileName}`)) {
     throw createMarketplaceStepError("Unable to resolve latest FiveM FXServer artifact.", "DOWNLOAD_RESOLVE_FAILED", {
       ...context,
-      url: listingUrl,
-      body: html,
-      message: `FiveM artifact listing did not include a ${fileName} download.`,
+      url: versionsUrl,
+      message: `FiveM did not name a ${fileName} download for its recommended build.`,
     });
   }
-
-  const version = String(href).match(new RegExp(`/([^/]+)/${fileName.replace(".", "\\.")}$`, "i"))?.[1] || "latest";
   return {
-    url: new URL(href, listingUrl).toString(),
+    url: url.toString(),
     version,
   };
 }
@@ -2343,11 +2381,10 @@ function getResolvedDownloadDigests(resolved) {
   return digests;
 }
 
-// Update checks for Marketplace servers that are not SteamCMD-native. They
-// reuse the same resolvers the installer uses, compare against the version
-// recorded on the instance at install time, and are check-only: applying the
-// update stays a manual step. Results are cached per release track and a
-// forced refresh is held to a per-track floor.
+// Update checks for servers that are not SteamCMD-native. They reuse the
+// resolvers the installer uses and compare against the version recorded on the
+// instance. serverUpdateService applies the update these checks find. Results
+// are cached per release track and a forced refresh is held to a per-track floor.
 const SERVER_VERSION_CHECK_TTL_MS = 30 * 60 * 1000;
 const SERVER_VERSION_CHECK_FAILURE_TTL_MS = 5 * 60 * 1000;
 const SERVER_VERSION_CHECK_MIN_INTERVAL_MS = 2 * 60 * 1000;
@@ -2355,6 +2392,68 @@ const serverVersionCheckCache = new Map();
 const serverVersionCheckInFlight = new Map();
 let serverVersionLatestResolver = null;
 let serverVersionCheckClock = () => Date.now();
+
+// The template whose program an update of each kind downloads.
+const SERVER_UPDATE_TEMPLATES = Object.freeze({
+  paper: "minecraft-paper",
+  "minecraft-release": "minecraft-vanilla",
+  purpur: "minecraft-purpur",
+  fabric: "minecraft-fabric",
+  forge: "minecraft-forge",
+  neoforge: "minecraft-neoforge",
+  velocity: "velocity",
+  waterfall: "waterfall",
+  bungeecord: "bungeecord",
+  fivem: "fivem",
+  tshock: "terraria-tshock",
+  factorio: "factorio",
+  hytale: "hytale",
+});
+
+// What the instance record does not say, from files in the server's folder:
+// which modpack it runs (the Agent does not store that on the instance, so
+// until Build 221 a modpack server was never checked), and Factorio's version.
+async function readServerUpdateSubject(instance = {}, readText = null) {
+  if (typeof readText !== "function" || instance.installerType === "steamcmd-native") return instance;
+  const readJsonFile = async (filePath) => {
+    try {
+      const parsed = JSON.parse(await readText(filePath));
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+    } catch {
+      return null;
+    }
+  };
+  if (instance.templateId === "factorio" || String(instance.game || "").toLowerCase() === "factorio") {
+    const info = await readJsonFile("server/factorio/data/base/info.json");
+    return info?.version ? { ...instance, serverVersion: String(info.version) } : instance;
+  }
+  if (instance.provider || instance.templateId) return instance;
+  const record = await readJsonFile("metadata.json");
+  if (!/^(?:modrinth|curseforge)$/.test(String(record?.provider || ""))) return instance;
+  return {
+    ...instance,
+    provider: record.provider,
+    providerProjectId: record.providerProjectId,
+    providerVersionId: record.providerVersionId,
+    providerFileId: record.providerFileId,
+    modpackVersion: record.modpackVersion,
+    loader: record.loader || instance.loader,
+    minecraftVersion: record.minecraftVersion || instance.minecraftVersion,
+    modpackRecord: record,
+  };
+}
+
+const isWindowsInstance = (instance = {}) => /^(?:[A-Za-z]:|\\\\)/.test(String(instance.instancePath || "")) || /\.exe$/i.test(String(instance.executable || ""));
+
+// The part of a NeoForge version that names its Minecraft version: "21.1." or,
+// since Minecraft 26, "26.1.2.".
+function getNeoForgeLine(build, minecraftVersion) {
+  const parts = String(build || "").match(/^(\d{2})\.(\d+)\.(\d+)/);
+  if (parts) return Number(parts[1]) >= 26 ? `${parts[1]}.${parts[2]}.${parts[3]}.` : `${parts[1]}.${parts[2]}.`;
+  const minecraft = String(minecraftVersion || "").match(/^(\d+)\.(\d+)(?:\.(\d+))?$/);
+  if (!minecraft) return null;
+  return minecraft[1] === "1" ? `${minecraft[2]}.${minecraft[3] || 0}.` : `${minecraft[1]}.${minecraft[2]}.${minecraft[3] || 0}.`;
+}
 
 function getServerVersionCheckTarget(instance = {}) {
   const software = String(instance.serverSoftware || "").trim().toLowerCase();
@@ -2384,35 +2483,98 @@ function getServerVersionCheckTarget(instance = {}) {
       };
     }
   }
-  if (software === "paper" && /^[0-9][0-9A-Za-z.-]{0,31}$/.test(minecraftVersion) && /^\d{1,9}$/.test(String(instance.paperBuild || ""))) {
-    return { kind: "paper", track: `paper:${minecraftVersion}`, minecraftVersion, installedVersion: String(instance.paperBuild) };
+  // New builds for the server's own Minecraft version: plugins and mods belong
+  // to that version, so AnxHost never moves such a server to another one.
+  const validMinecraft = /^[0-9][0-9A-Za-z.-]{0,31}$/.test(minecraftVersion);
+  const recorded = (pattern, ...values) => values.map((value) => String(value || "").trim()).find((value) => pattern.test(value)) || null;
+  if ((software === "paper" || software === "purpur") && validMinecraft) {
+    return { kind: software, track: `${software}:${minecraftVersion}`, minecraftVersion, installedVersion: recorded(/^\d{1,9}$/, instance.paperBuild, instance.buildNumber) };
   }
-  if (software === "vanilla" && /^[0-9][0-9A-Za-z.-]{0,31}$/.test(minecraftVersion)) {
+  if (software === "fabric" && validMinecraft) {
+    return { kind: "fabric", track: "fabric", minecraftVersion, installedVersion: recorded(/^\d+\.\d+\.\d+[\w.+-]{0,32}$/, instance.loaderVersion, instance.buildNumber, instance.softwareVersion) };
+  }
+  if (software === "forge" && validMinecraft) {
+    const installedVersion = recorded(/^\d+(?:\.\d+){1,4}$/, ...[instance.loaderVersion, instance.buildNumber, instance.softwareVersion].map((value) => String(value || "").replace(`${minecraftVersion}-`, "").replace(/^forge-/i, "")));
+    return { kind: "forge", track: `forge:${minecraftVersion}`, minecraftVersion, installedVersion };
+  }
+  if (software === "neoforge") {
+    const installedVersion = recorded(/^\d{2}\.\d+\.\d+[\w.+-]{0,32}$/, ...[instance.loaderVersion, instance.buildNumber, instance.softwareVersion].map((value) => String(value || "").replace(/^neoforge-/i, "")));
+    const line = getNeoForgeLine(installedVersion, minecraftVersion);
+    if (line) return { kind: "neoforge", track: `neoforge:${line}`, line, minecraftVersion, installedVersion };
+  }
+  // Releases only: moving a snapshot "up" to a release could be a step back,
+  // and Minecraft cannot open a world from a newer version.
+  if (software === "vanilla" && /^\d{1,2}(?:\.\d{1,2}){1,2}$/.test(minecraftVersion)) {
     return { kind: "minecraft-release", track: "minecraft-release", installedVersion: minecraftVersion };
   }
-  if (/fivem|fxserver/.test(family) && /^\d{3,9}(?:-[0-9a-f]{6,64})?$/i.test(serverVersion)) {
-    const windows = /windows/.test(family) || /\.exe$/i.test(String(instance.executable || ""));
-    return { kind: "fivem", track: windows ? "fivem-windows" : "fivem-linux", windows, installedVersion: serverVersion };
+  const proxy = [String(instance.templateId || "").toLowerCase(), software].find((value) => /^(?:velocity|waterfall|bungeecord)$/.test(value));
+  if (proxy) {
+    const build = recorded(/^\d{1,9}$/, instance.buildNumber);
+    // "1.0" is what Agents before Build 221 read from any proxy's jar.
+    const version = recorded(/^(?!1\.0$)\d+\.\d+[\w.+-]{0,32}$/, instance.serverVersion, instance.version);
+    return { kind: proxy, track: proxy, installedVersion: proxy === "bungeecord" ? build : build && version ? `${version} build ${build}` : null };
   }
-  if (/hytale/.test(family) && /^[0-9A-Za-z][0-9A-Za-z.-]{0,63}$/.test(serverVersion)) {
-    return { kind: "hytale", track: "hytale-release", installedVersion: serverVersion };
+  if (instance.templateId === "terraria-tshock" || /tshock/.test(family)) {
+    const windows = isWindowsInstance(instance);
+    return { kind: "tshock", track: windows ? "tshock-windows" : "tshock-linux", windows, installedVersion: recorded(/^v?\d+\.\d+[\w.+-]{0,32}$/, instance.serverVersion, instance.version) };
+  }
+  if (instance.templateId === "factorio") {
+    return { kind: "factorio", track: "factorio", installedVersion: recorded(/^\d+\.\d+\.\d+$/, instance.serverVersion) };
+  }
+  if (/fivem|fxserver/.test(family)) {
+    const windows = /windows/.test(family) || isWindowsInstance(instance);
+    return { kind: "fivem", track: windows ? "fivem-windows" : "fivem-linux", windows, installedVersion: recorded(/^\d{3,9}(?:-[0-9a-f]{6,64})?$/i, serverVersion) };
+  }
+  if (/hytale/.test(family)) {
+    return { kind: "hytale", track: "hytale-release", installedVersion: recorded(/^[0-9A-Za-z][0-9A-Za-z.-]{0,63}$/, serverVersion) };
   }
   return null;
+}
+
+// The newest NeoForge of one line; a beta only when the line has nothing else.
+async function resolveNeoForgeLineDownload(target, context = {}) {
+  const { body } = await fetchTextWithDetails(NEOFORGE_MAVEN_METADATA_URL, "NeoForge metadata lookup", { ...context, code: "NEOFORGE_RESOLVE_FAILED" });
+  const versions = extractXmlTags(body, "version").filter((version) => version.startsWith(target.line));
+  const stable = versions.filter((version) => !/[a-z]/i.test(version));
+  const build = (stable.length ? stable : versions).sort(compareVersionNumbers).at(-1);
+  if (!build) return null;
+  return {
+    url: `https://maven.neoforged.net/releases/net/neoforged/neoforge/${encodeURIComponent(build)}/neoforge-${encodeURIComponent(build)}-installer.jar`,
+    version: inferNeoForgeMinecraftVersion(build),
+    build,
+  };
+}
+
+// The program download an update of this target installs, and the version label
+// it is compared by. Null for what is not a program download (modpacks, Hytale).
+async function resolveServerProgramUpdate(target, context = { operation: "server-version-check" }) {
+  const template = resolveTemplateForPlatform(await findTemplate(SERVER_UPDATE_TEMPLATES[target.kind]), target.windows ? "windows" : "linux");
+  const download = normalizeTemplateDownloads(template)[0];
+  let resolved;
+  if (target.kind === "neoforge") {
+    resolved = await resolveNeoForgeLineDownload(target, context);
+  } else {
+    resolved = await resolveDownloadUrl(download, {
+      version: target.minecraftVersion || "latest",
+      build: "latest",
+      requireVersion: true,
+    }, context);
+  }
+  // Forge falls back to its newest release when it has nothing for a version.
+  if (!resolved || (target.kind === "forge" && resolved.version !== target.minecraftVersion)) return null;
+  const build = resolved.build ? String(resolved.build) : null;
+  const latest = target.kind === "forge" ? build.replace(`${target.minecraftVersion}-`, "")
+    : target.kind === "velocity" || target.kind === "waterfall" ? `${resolved.version} build ${build}`
+      : build || String(resolved.version);
+  return { template, download, resolved, latest };
 }
 
 async function resolveLatestServerVersion(target) {
   if (serverVersionLatestResolver) return serverVersionLatestResolver(target);
   const context = { operation: "server-version-check" };
-  if (target.kind === "paper") {
-    const resolved = await resolvePaperDownload({ project: "paper" }, { version: target.minecraftVersion, build: "latest" }, context);
-    return String(resolved.build);
-  }
   if (target.kind === "minecraft-release") {
     const manifest = await fetchJson(MOJANG_VERSION_MANIFEST_URL, "Mojang version lookup", context);
     return manifest?.latest?.release ? String(manifest.latest.release) : null;
-  }
-  if (target.kind === "fivem") {
-    return (await resolveFiveMDownload({ resolver: target.windows ? "fivem-windows" : "fivem-linux" }, {}, context)).version;
   }
   if (target.kind === "modrinth-modpack") {
     const { getVersions } = require("./providers/modrinthProvider");
@@ -2435,14 +2597,27 @@ async function resolveLatestServerVersion(target) {
     const { body } = await fetchTextWithDetails(`${HYTALE_MAVEN_BASE_URL}/release/com/hypixel/hytale/Server/maven-metadata.xml`, "Hytale server version lookup", context);
     return (body.match(/<release>([^<]+)<\/release>/)?.[1] || "").trim() || null;
   }
-  return null;
+  return SERVER_UPDATE_TEMPLATES[target.kind] ? (await resolveServerProgramUpdate(target, context))?.latest || null : null;
 }
 
+// "1.21.4" against "1.21.11", "v5.2.4" against "v6.2.1": the numbers in order.
+function compareVersionNumbers(left, right) {
+  const numbers = (value) => (String(value).match(/\d+/g) || []).map(Number);
+  const [a, b] = [numbers(left), numbers(right)];
+  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
+    const difference = (a[index] || 0) - (b[index] || 0);
+    if (difference) return difference;
+  }
+  return 0;
+}
+
+// Only a newer version is an update; null when the installed one is not known.
 function compareServerVersions(target, latest) {
-  if (!latest) return null;
-  if (target.kind === "paper") return Number(latest) > Number(target.installedVersion);
+  if (!latest || !target.installedVersion) return null;
   if (target.kind === "fivem") return Number.parseInt(latest, 10) > Number.parseInt(target.installedVersion, 10);
-  return latest !== target.installedVersion;
+  // These versions have no order that can be read from them.
+  if (target.kind === "hytale" || target.kind.endsWith("-modpack")) return latest !== target.installedVersion;
+  return compareVersionNumbers(latest, target.installedVersion) > 0;
 }
 
 // Readable names for modpack versions found by the last lookup (the cache
@@ -2451,23 +2626,32 @@ const modpackVersionLabels = new Map();
 const modpackLabel = (provider, id) => modpackVersionLabels.get(`${provider}:${id}`) || id;
 
 const SERVER_VERSION_CHECK_NOTES = Object.freeze({
-  "modrinth-modpack": (target, latest) => `Modpack version ${modpackLabel("modrinth", latest)} is available for Minecraft ${target.minecraftVersion || "this version"} (installed ${target.installedLabel}). An update replaces the pack's mods and settings files, so back up first. AnxHost does not apply modpack updates yet.`,
-  "curseforge-modpack": (target, latest) => `Modpack version ${modpackLabel("curseforge", latest)} is available for Minecraft ${target.minecraftVersion || "this version"} (installed ${target.installedLabel}). An update replaces the pack's mods and settings files, so back up first. AnxHost does not apply modpack updates yet.`,
+  "modrinth-modpack": (target, latest) => `Modpack version ${modpackLabel("modrinth", latest)} is available for Minecraft ${target.minecraftVersion || "this version"} (installed ${target.installedLabel}). An update replaces the pack's mods and settings files.`,
+  "curseforge-modpack": (target, latest) => `Modpack version ${modpackLabel("curseforge", latest)} is available for Minecraft ${target.minecraftVersion || "this version"} (installed ${target.installedLabel}). An update replaces the pack's mods and settings files.`,
   paper: (target, latest) => `Paper build ${latest} is available for Minecraft ${target.minecraftVersion} (installed build ${target.installedVersion}).`,
   "minecraft-release": (target, latest) => `Minecraft ${latest} is available (installed ${target.installedVersion}). A new release upgrades the world, so back up first.`,
-  fivem: (target, latest) => `FXServer artifact ${latest} is available (installed ${target.installedVersion}).`,
+  fivem: (target, latest) => `FXServer artifact ${latest} is available (installed ${String(target.installedVersion).split("-")[0]}).`,
   hytale: (target, latest) => `Hytale server ${latest} is available (installed ${target.installedVersion}).`,
+  purpur: (target, latest) => `Purpur build ${latest} is available for Minecraft ${target.minecraftVersion} (installed build ${target.installedVersion}).`,
+  fabric: (target, latest) => `Fabric Loader ${latest} is available (installed ${target.installedVersion}).`,
+  forge: (target, latest) => `Forge ${latest} is available for Minecraft ${target.minecraftVersion} (installed ${target.installedVersion}).`,
+  neoforge: (target, latest) => `NeoForge ${latest} is available (installed ${target.installedVersion}).`,
+  velocity: (target, latest) => `Velocity ${latest} is available (installed ${target.installedVersion}).`,
+  waterfall: (target, latest) => `Waterfall ${latest} is available (installed ${target.installedVersion}).`,
+  bungeecord: (target, latest) => `BungeeCord build ${latest} is available (installed build ${target.installedVersion}).`,
+  tshock: (target, latest) => `TShock ${latest} is available (installed ${target.installedVersion}). It can need a newer Terraria on the players' side.`,
+  factorio: (target, latest) => `Factorio ${latest} is available (installed ${target.installedVersion}). Players need the same version.`,
 });
 
 const SERVER_VERSION_CHECK_LINKS = Object.freeze({
   paper: "https://papermc.io/downloads/paper",
   "minecraft-release": "https://www.minecraft.net/en-us/download/server",
-  fivem: "https://runtime.fivem.net/artifacts/fivem/build_proot_linux/master/",
+  fivem: "https://docs.fivem.net/docs/server-download/",
   hytale: null,
 });
 
 async function checkServerVersionUpdate(instance = {}, options = {}) {
-  const target = getServerVersionCheckTarget(instance);
+  const target = getServerVersionCheckTarget(await readServerUpdateSubject(instance, options.readText));
   if (!target) {
     return { supported: false, updateAvailable: null };
   }
@@ -2503,12 +2687,16 @@ async function checkServerVersionUpdate(instance = {}, options = {}) {
     kind: target.kind,
     installedVersion: target.installedVersion,
     latestVersion: entry.latestVersion,
+    // For the owner to read: a modpack's version is an id without meaning.
+    installedLabel: target.installedLabel || target.installedVersion,
     updateAvailable,
     note: updateAvailable ? SERVER_VERSION_CHECK_NOTES[target.kind](target, entry.latestVersion) : null,
-    link: target.link ? target.link : target.kind === "fivem" && target.windows
-      ? "https://runtime.fivem.net/artifacts/fivem/build_server_windows/master/"
-      : SERVER_VERSION_CHECK_LINKS[target.kind],
-    checkOnly: true,
+    link: target.link || SERVER_VERSION_CHECK_LINKS[target.kind] || null,
+    // Hytale's own updater runs inside the server, so it must be running.
+    requiresRunning: target.kind === "hytale",
+    // A server run by a system service is only watched: its files belong to
+    // whoever set that service up.
+    checkOnly: instance.type === "systemd-service",
     checkedAt: new Date(entry.checkedAtMs).toISOString(),
     cached: entry.cached,
     error: entry.error || null,
@@ -2541,7 +2729,11 @@ async function resolveDownloadUrl(download, options = {}, context = {}) {
   }
 
   if (download.resolver === "bungeecord") {
-    return resolveBungeeCordDownload(download, options);
+    return resolveBungeeCordDownload(download, options, context);
+  }
+
+  if (download.resolver === "factorio") {
+    return resolveFactorioDownload(download, options, context);
   }
 
   if (download.resolver === "github-release") {
@@ -5629,6 +5821,26 @@ module.exports = {
   finalizeDependencyInstallRecord,
   getDownloads: (nodeId = null) => sanitizeDownloads(getDownloadsForNode(nodeId)),
   checkServerVersionUpdate,
+  // For serverUpdateService, which applies what the check finds.
+  serverUpdateTools: {
+    SERVER_UPDATE_TEMPLATES,
+    readServerUpdateSubject,
+    getServerVersionCheckTarget,
+    resolveLatestServerVersion,
+    resolveServerProgramUpdate,
+    compareServerVersions,
+    assertResolvedJavaCompatible,
+    resolveAvailableJavaMajor,
+    ensureTemplateDependencies,
+    getResolvedDownloadDigests,
+    fetchWithDetails,
+    buildResolvedVersionMetadata,
+    buildTemplateInstallerScript,
+    buildWindowsArchiveInstallerScript,
+    startAndWaitForInstanceInstaller,
+    persistMarketplaceMetadata,
+    DOWNLOAD_TIMEOUT_MS,
+  },
   getImportSupport,
   getMinecraftVersionCatalog,
   importCommunityTemplate,

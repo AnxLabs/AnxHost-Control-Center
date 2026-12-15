@@ -20,7 +20,7 @@ const {
   importManualInstallFile,
   marketplaceInstallEvents,
   resumeManualInstall,
-  updateSteamCmdInstance,
+  updateServer,
   searchProviderPacks,
 } = require("../services/marketplaceInstallService");
 const { audit, requirePermission } = require("../services/securityService");
@@ -401,10 +401,11 @@ function registerMarketplaceIpc() {
     return installPack({ ...payload, requestId });
   }, payload));
   ipcMain.handle("marketplace:updateSteamServer", async (_, payload = {}) => invokeMarketplaceOperation(() => {
-    requireNodeContext(payload, "SteamCMD server update");
-    requirePermission("marketplace:install", payload.instanceId || "steamcmd-update");
-    audit({ action: "marketplace.steamcmd.update", target: payload.instanceId || "unknown" });
-    return updateSteamCmdInstance({ nodeId: payload.nodeId, instanceId: payload.instanceId, backupBeforeUpdate: payload.backupBeforeUpdate === true });
+    // Every kind of server, not only SteamCMD ones (the name is historical).
+    requireNodeContext(payload, "Server update");
+    requirePermission("marketplace:install", payload.instanceId || "server-update");
+    audit({ action: "marketplace.server.update", target: payload.instanceId || "unknown" });
+    return updateServer({ nodeId: payload.nodeId, instanceId: payload.instanceId, backupBeforeUpdate: payload.backupBeforeUpdate === true });
   }));
   ipcMain.handle("marketplace:openManualDownloadPage", async (_, payload = {}) => invokeMarketplaceOperation(async () => {
     requireNodeContext(payload, "Marketplace manual download recovery");
