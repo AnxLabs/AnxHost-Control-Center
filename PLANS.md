@@ -3,7 +3,7 @@
 This file holds the plan of the build in progress first, then the plans of
 earlier builds, kept unchanged as the record.
 
-- **Build 221: Ollama and AI hosting** (in development, below)
+- **Build 221: Ollama and AI hosting** (v2.1, stopped at the signed RC1 approval gate, below)
 - **Build 220: Operation Fleet** (published 2026-12-13 as `v2.1-build220`, below)
 - **Build 219: Operation Blueprints** (published 2026-12-09 as `v2.0-build219` from RC9 `f992e530`, below)
 - **Build 218: Operation Unity** (published 2026-11-28 as `v2.0-build218` from RC1 `dbd9f80d`, below)
@@ -17,7 +17,7 @@ earlier builds, kept unchanged as the record.
 
 | Field | Value |
 | --- | --- |
-| Status | Local development done 2026-12-15. Not pushed, no version bump, no RC. |
+| Status | v2.1 Build 221, validated locally 2026-12-15. Waiting for the owner to approve the push to `dev` and the signed RC1. |
 | Baseline | `origin/dev` at `8ec0a6b3` |
 | Development branch | `claude/anxhost-build-221-ollama` |
 | Direction | ANXHOST-NORTHSTAR; owner's brief and GPU correction of 2026-12-15 |
@@ -56,7 +56,19 @@ they run on the GPU. NVIDIA, AMD and CPU are equal; an existing native Ollama co
 the real service against Ollama 0.40.8 on the RX 9060 XT: ROCm reported, model fully on the GPU; test, unload and delete work.
 A completed download was tested with the stand-in only. Limits: `docs/KNOWN_LIMITATIONS.md`.
 
-**Left for the release gate:** version bump, release notes, `rc:validate`, `qa:release`, signed RC.
+**Release validation, 2026-12-15, Windows**
+
+| Run | Commit | Result |
+| --- | --- | --- |
+| `npm run rc:validate` (`RC_FAIL_FAST=0`) | `3e75bcff` | 458 of 460 |
+| The two failures, fixed and rerun alone | `b8166014` | 2 of 2. The full run was not repeated: only a test and a document changed. |
+| `npm run qa:release`, nothing reused | `b8166014` | 164 of 164 |
+
+The failures: `website:download-resilience:smoke` expected 2.0 file names although the site serves 2.1, and
+`marketplace:certification:smoke` found no row for the `ollama` template.
+
+**Next gate:** the owner approves the push to `dev` and the signed RC1 (Desktop Release, started by hand, no
+publishing). Then Setup, the update from Build 220 and the AI page are tested with the signed files.
 
 ---
 
