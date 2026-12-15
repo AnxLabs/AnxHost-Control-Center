@@ -30,7 +30,7 @@ These limitations are acceptable for Private Alpha if they are clearly communica
 
 ## Build 221
 
-AI page and Ollama (in development, not released):
+AI page and Ollama:
 
 - AnxHost manages models on an Ollama that is already there. It does not install, update, configure or stop a
   native Ollama. It can open the installed Ollama app only on this PC, on Windows.
