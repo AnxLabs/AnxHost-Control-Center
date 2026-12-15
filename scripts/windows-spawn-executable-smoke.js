@@ -75,6 +75,8 @@ async function main() {
 
   // W5
   if (process.platform === "win32") {
+    // The case to survive: whether Windows looks there depends on this setting.
+    process.env.NoDefaultCurrentDirectoryInExePath = "1";
     fs.copyFileSync(path.join(process.env.SystemRoot || "C:\\Windows", "System32", "whoami.exe"), path.join(serverDir, "AnxSpawnProbe.exe"));
     assert.deepStrictEqual(await spawnResult("AnxSpawnProbe.exe"), { error: "ENOENT" }, "Windows does not find a bare name in the working directory");
     assert.deepStrictEqual(await spawnResult(resolve("AnxSpawnProbe.exe", serverDir)), { code: 0 }, "the resolved path starts");

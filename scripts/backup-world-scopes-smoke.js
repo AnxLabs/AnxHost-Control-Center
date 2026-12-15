@@ -141,7 +141,7 @@ async function main() {
   })).backup;
   assert.deepStrictEqual(
     fivemBackup.sourcePaths,
-    ["data/server/txData", "data/server/resources/[local]"],
+    ["data/server/txData", "data/server/resources/[local]", "data/server/server.cfg"],
     "FiveM world scope must resolve the FXServer data dir operator data.",
   );
   const fivemEntries = readArchiveEntryNames(fivemBackup);

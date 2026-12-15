@@ -45,6 +45,7 @@ async function main() {
     { ...MARKETPLACE_JOB_TYPES },
     {
       INSTALL: "marketplace.install",
+      SERVER_UPDATE: "marketplace.server-update",
       STEAMCMD_UPDATE: "marketplace.steamcmd-update",
     },
     "The marketplace job types must be exactly the Wave-1 contract.",
