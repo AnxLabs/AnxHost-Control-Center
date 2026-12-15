@@ -46,6 +46,7 @@ No current template is classified Deprecated or Unsupported.
 | `nextcloud` | Supported | Docker service fixtures (`marketplace-docker-service-smoke`) | Registry and Docker daemon. Nextcloud (SQLite) reachable in a browser; data kept after restart |
 | `gitea` | Supported | Docker service fixtures (`marketplace-docker-service-smoke`) | Registry and Docker daemon. First-run setup in a browser; Git over SSH on the second port |
 | `uptime-kuma` | Supported | Docker service fixtures (`marketplace-docker-service-smoke`) | Registry and Docker daemon. First-run account creation in a browser |
+| `ollama` | Supported | Docker service fixtures and GPU choices (`ollama-service-smoke` O13, O14): published on 127.0.0.1 only, CPU by default | Registry and Docker daemon. Not yet installed for real: CPU start, a model download, an NVIDIA and an AMD GPU on Linux, data kept after restart and update |
 | `grafana` | Supported | Docker service fixtures (`marketplace-docker-service-smoke`) | Registry and Docker daemon. Sign-in with the generated admin password |
 | `prometheus` | Supported | Docker service fixtures (`marketplace-docker-service-smoke`) | Registry and Docker daemon. Web interface reachable; metrics kept after restart |
 | `postgresql` | Supported | Docker service fixtures (`marketplace-docker-service-smoke`) | Registry and Docker daemon. Client connection with the generated password; data kept after restart |

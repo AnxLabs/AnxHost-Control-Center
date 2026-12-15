@@ -86,6 +86,7 @@ function installFetch(responder) {
 const refused = () => new Response(JSON.stringify({ message: "API rate limit exceeded" }), { status: 403 });
 const listed = (releases) => () => new Response(JSON.stringify(releases), { status: 200, headers: { "content-type": "application/json" } });
 const configBuild = /buildNumber:\s*"(\d+)"/.exec(configSource)?.[1];
+const configVersion = /latestVersion:\s*"(\d+\.\d+)"/.exec(configSource)?.[1];
 
 async function callWorker(worker, platform, env, query = "") {
   return worker.fetch(new Request(`https://anxoscontrolcenter.org/api/download/latest/${platform}${query}`), env, { waitUntil() {} });
@@ -93,6 +94,7 @@ async function callWorker(worker, platform, env, query = "") {
 
 async function main() {
   assert.ok(configBuild, "config.js names the stable build");
+  assert.ok(configVersion, "config.js names the stable version");
   const realNow = Date.now;
 
   // D1
@@ -101,10 +103,10 @@ async function main() {
     installFetch(refused);
     const worker = (await freshModule("_worker.js")).default;
     const expected = {
-      windows: `AnxOS-Control-Center-Setup-2.0-build${configBuild}.exe`,
-      "windows-portable": `AnxOS-Control-Center-2.0-build${configBuild}-portable.exe`,
-      "linux-appimage": `AnxOS-Control-Center-2.0-build${configBuild}.AppImage`,
-      "linux-deb": `AnxOS-Control-Center-2.0-build${configBuild}.deb`,
+      windows: `AnxOS-Control-Center-Setup-${configVersion}-build${configBuild}.exe`,
+      "windows-portable": `AnxOS-Control-Center-${configVersion}-build${configBuild}-portable.exe`,
+      "linux-appimage": `AnxOS-Control-Center-${configVersion}-build${configBuild}.AppImage`,
+      "linux-deb": `AnxOS-Control-Center-${configVersion}-build${configBuild}.deb`,
     };
     for (const [platform, file] of Object.entries(expected)) {
       const response = await callWorker(worker, platform, { ASSETS: assets() });
@@ -203,7 +205,7 @@ async function main() {
     const request = new Request("https://anxoscontrolcenter.org/api/download/latest/windows");
     const refusedAnswer = await fn.onRequestGet({ request, params: { platform: "windows" }, env: { ASSETS: assets() }, waitUntil() {} });
     assert.strictEqual(refusedAnswer.status, 302);
-    assert.ok(refusedAnswer.headers.get("location").endsWith(`Setup-2.0-build${configBuild}.exe`));
+    assert.ok(refusedAnswer.headers.get("location").endsWith(`Setup-${configVersion}-build${configBuild}.exe`));
     global.caches = fakeCache();
     let first = true;
     const calls = installFetch(() => { if (first) { first = false; return listed([githubRelease(996)])(); } return refused(); });
