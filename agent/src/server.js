@@ -24,6 +24,7 @@ const { isAuthorized } = require("./auth");
 const { getConfig } = require("./config");
 const { handleDocker, handleDockerContainers, handleDockerSnapshot, handleDockerSummary } = require("./routes/docker");
 const { handleDiagnostics } = require("./routes/diagnostics");
+const { handleOllama } = require("./routes/ollama");
 const { handleDependencies } = require("./routes/dependencies");
 const {
   PUBLIC_ENROLL_PATHS,
@@ -236,6 +237,7 @@ function getRoutePermission(request, pathname) {
     return "instance:write";
   }
   if (pathname === "/api/v1/docker" || pathname.startsWith("/api/v1/docker/")) return method === "GET" ? "docker:read" : "docker:write";
+  if (pathname.startsWith("/api/v1/ollama/")) return method === "GET" ? "docker:read" : "docker:write";
   if (pathname.startsWith("/api/v1/dependencies/")) {
     if (pathname.endsWith("/install")) return "dependencies:write";
     // V2-D runtime pin unpinning changes guard state for every workload on
@@ -383,6 +385,10 @@ async function routeRequest(request, url) {
 
   if (pathname === "/api/v1/docker" || pathname.startsWith("/api/v1/docker/")) {
     return handleDocker(request, url);
+  }
+
+  if (pathname.startsWith("/api/v1/ollama/")) {
+    return handleOllama(request, url);
   }
 
   if (pathname === "/api/v1/dependencies/catalog" || pathname.startsWith("/api/v1/dependencies/")) {

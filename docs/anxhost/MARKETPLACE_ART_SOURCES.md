@@ -68,3 +68,4 @@ pictogram and colour.
 | `src/assets/anxhost/marketplace/node-app-import.svg` | Your Node.js Application | folder-in | #4f9c3f → #2a3a18 | Original (this project) | AnxLabs, proprietary (UNLICENSED, as `package.json`) |
 | `src/assets/anxhost/marketplace/it-tools.svg` | IT-Tools | toolbox | #4aa0b0 → #1a4a52 | Original (this project) | AnxLabs, proprietary (UNLICENSED, as `package.json`) |
 | `src/assets/anxhost/marketplace/stirling-pdf.svg` | Stirling PDF | document | #d0453a → #5a1712 | Original (this project) | AnxLabs, proprietary (UNLICENSED, as `package.json`) |
+| `src/assets/anxhost/marketplace/ollama.svg` | Ollama | model-chip | #4a6fd0 → #1c2450 | Original (this project) | AnxLabs, proprietary (UNLICENSED, as `package.json`) |

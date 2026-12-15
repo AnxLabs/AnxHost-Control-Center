@@ -145,6 +145,7 @@ const TIERS = {
     ["node", ["scripts/agent-update-ux-smoke.js"]],
     ["node", ["scripts/ssh-key-setup-smoke.js"]],
     ["node", ["scripts/docker-service-update-smoke.js"]],
+    ["node", ["scripts/ollama-service-smoke.js"]],
     ["node", ["scripts/docker-snapshot-counts-smoke.js"]],
     ["node", ["scripts/modrinth-pack-runtime-smoke.js"]],
     ["node", ["scripts/app-project-import-smoke.js"]],
@@ -218,6 +219,8 @@ const TIERS = {
     // Build 219 Blueprints page (library, editor, deploy wizard gates).
     ["node", ["scripts/blueprints-ui-qa.js"]],
     ["node", ["scripts/build220-ui-qa.js"]],
+    // Build 221 AI page against a stand-in Ollama.
+    ["node", ["scripts/ai-page-ui-qa.js"]],
     // Build 219-B: each Sharing provider shows its own address (AnxHost Relay vs Playit).
     ["node", ["scripts/relay-attribution-ui-qa.js"]],
     ["node", ["scripts/agent-game-config-route-smoke.js"]],
@@ -327,6 +330,7 @@ const TIERS = {
     ["node", ["scripts/agent-update-ux-smoke.js"]],
     ["node", ["scripts/ssh-key-setup-smoke.js"]],
     ["node", ["scripts/docker-service-update-smoke.js"]],
+    ["node", ["scripts/ollama-service-smoke.js"]],
     ["node", ["scripts/docker-snapshot-counts-smoke.js"]],
     ["node", ["scripts/modrinth-pack-runtime-smoke.js"]],
     ["node", ["scripts/app-project-import-smoke.js"]],

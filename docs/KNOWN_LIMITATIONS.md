@@ -28,6 +28,27 @@ These limitations are acceptable for Private Alpha if they are clearly communica
 - Do not run the Agent as root just to bypass file, Docker, or provider permissions.
 - Local Agent automatic pairing is separate from remote Agent token workflows. Do not ask normal users to copy Local Agent tokens.
 
+## Build 221
+
+AI page and Ollama (in development, not released):
+
+- AnxHost manages models on an Ollama that is already there. It does not install, update, configure or stop a
+  native Ollama. It can open the installed Ollama app only on this PC, on Windows.
+- GPU or CPU is what Ollama reports for a loaded model. The backend (ROCm, CUDA, Vulkan) is read from Ollama's own
+  start log: `server.log` on Windows, the `ollama` systemd service on Linux (if the Agent may read the journal),
+  the container log in Docker. Without a readable log the page says so.
+- A container can use a GPU on Linux only, chosen when installing: NVIDIA with the NVIDIA Container Toolkit, AMD with
+  `/dev/kfd` and `/dev/dri`. Docker on Windows gets no GPU choice; use a native Ollama there.
+- Tested on real hardware: native Ollama 0.40.8 on Windows with an AMD Radeon RX 9060 XT (ROCm). Ollama's GPU page
+  does not list that card for Windows, so a later Ollama version may behave differently.
+- Not tested on real hardware: NVIDIA, Vulkan, Ollama on Linux, any GPU in Docker, and several GPUs.
+- GPU usage graphs still read NVIDIA cards only.
+- Ollama has no sign-in. The page warns when it listens on a network address; AnxHost does not change that setting.
+- Models are downloaded from ollama.com and Hugging Face only. Ollama cloud models are listed but not downloaded.
+- A download belongs to the app or Agent that started it. If that restarts, download the model again: Ollama
+  continues from what it has.
+- Agents older than Build 221 cannot manage Ollama or pass a GPU on; the app asks to update them.
+
 ## Build 220
 
 - **Not tested on several real computers yet:** Blueprints across computers, Compare

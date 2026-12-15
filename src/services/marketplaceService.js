@@ -27,6 +27,7 @@ const {
 const longOperations = require("../shared/longOperationService");
 const { resolveTemplateDependencyIds } = require("../shared/marketplaceDependencies");
 const { buildDockerInstallRequest, generateSecret, isDockerTemplate, readContainerRunState } = require("../shared/marketplaceDockerTemplate");
+const { parseInferenceCompute } = require("../shared/ollamaService");
 const { MAX_JAR_BYTES, inspectJavaApplication, parseProgramArguments } = require("../shared/javaApplicationImport");
 const projectArchiveImport = require("../shared/projectArchiveImport");
 const { evaluatePublisherTrust } = require("../shared/publisherTrustPolicy");
@@ -4907,6 +4908,7 @@ async function installDockerTemplate({ template, options, ports, agentConfig, pr
       memory: normalizeName(options.memory, template.defaultRam || ""),
       start: options.start !== false,
       hostFolder: options.hostFolder,
+      gpu: options.gpu,
     });
     const { payload, volumes, credentials } = request;
 
@@ -4923,6 +4925,11 @@ async function installDockerTemplate({ template, options, ports, agentConfig, pr
         portBusy ? "PORT_IN_USE" : "DOCKER_PREFLIGHT_FAILED",
         { field: blocking.field || null },
       );
+    }
+    // An Agent older than Build 221 ignores the GPU choice, and the server
+    // would quietly run on the CPU.
+    if (payload.gpu && preflight?.gpu !== payload.gpu) {
+      throw dockerInstallError("Update the AnxHost Agent on this computer to use its GPU, or choose no GPU.", "AGENT_GPU_UNSUPPORTED", { field: "gpu", retryable: false });
     }
     if (volumes.length > 0) {
       // Each planned volume is looked up by name: listing every volume on the
@@ -4998,6 +5005,16 @@ async function installDockerTemplate({ template, options, ports, agentConfig, pr
       pushStep(progress, stage, state.known ? "complete" : "skipped", state.known
         ? `${template.displayName} is running.`
         : "This computer's Agent could not report the container state. Check it on the Docker page.");
+      // Passing a GPU on is not proof that it is used; Ollama's own start log is.
+      if (payload.gpu && state.running && template.id === "ollama") {
+        const logs = await agentClient.getDockerContainerLogs(containerName, { tail: 500 }, agentConfig).catch(() => null);
+        const devices = parseInferenceCompute(logs?.logs);
+        const found = devices?.filter((device) => device.backend !== "CPU") || [];
+        pushStep(progress, "Check GPU", found.length ? "complete" : devices ? "warning" : "skipped", found.length
+          ? `Ollama uses ${found.map((device) => `${device.name || "the GPU"} (${device.backend})`).join(", ")}.`
+          : devices ? "Ollama did not find a GPU it can use, so models run on the CPU. Check the GPU driver on that computer."
+            : "Ollama has not reported its GPU yet. The AI page shows it once Ollama has.");
+      }
       // Docker Desktop creates a missing folder instead of refusing it, so a
       // mistyped path installs "fine" with nothing in it. Say so plainly.
       if (request.hostFolder && state.running) {

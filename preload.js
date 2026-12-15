@@ -185,6 +185,16 @@ const desktopApi = {
   playit: {
     getSnapshot: (payload = {}) => ipcRenderer.invoke("playit:getSnapshot", payload),
   },
+  // Build 221 AI page (src/ipc/ollamaIpc.js). Servers are named by id; no
+  // address crosses this bridge towards the main process.
+  ollama: {
+    getStatus: (payload = {}) => ipcRenderer.invoke("ollama:getStatus", payload),
+    start: (payload = {}) => ipcRenderer.invoke("ollama:start", payload),
+    pullModel: (payload = {}) => ipcRenderer.invoke("ollama:pullModel", payload),
+    cancelPull: (payload = {}) => ipcRenderer.invoke("ollama:cancelPull", payload),
+    unloadModel: (payload = {}) => ipcRenderer.invoke("ollama:unloadModel", payload),
+    deleteModel: (payload = {}) => ipcRenderer.invoke("ollama:deleteModel", payload),
+  },
   // Build 219 Blueprints (src/ipc/blueprintsIpc.js). Import and export open
   // the file dialogs in the main process; no path crosses this bridge.
   blueprints: {

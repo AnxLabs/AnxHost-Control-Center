@@ -1478,7 +1478,7 @@ const instanceRemovalAllowedIds = new Set();
 // the computer switcher. Group headings are labels, not toggles: nothing is
 // hidden behind a collapsed group.
 const PRIMARY_NAVIGATION_GROUPS = [
-  { id: "run", label: "Run", pages: ["dashboard", "instances", "marketplace", "blueprints"] },
+  { id: "run", label: "Run", pages: ["dashboard", "instances", "marketplace", "blueprints", "ai"] },
   { id: "infrastructure", label: "Infrastructure", pages: ["nodes", "docker", "playit"] },
   { id: "tools", label: "Tools", pages: ["files", "ssh", "backups"] },
   { id: "footer", label: "Activity and settings", pages: ["notifications", "security", "settings"], footer: true },
@@ -1755,6 +1755,7 @@ const PAGE_INTRODUCTIONS = {
   dashboard: ["System overview", "See connected systems, running services, and recommended next steps for the selected system / node."],
   marketplace: ["Install servers and tools", "Browse supported templates and install servers through the existing Marketplace pipeline on the selected system / node."],
   blueprints: ["Set up servers together", "Save, review and deploy groups of Marketplace servers and services to one computer, with a plan you approve first."],
+  ai: ["Run AI models", "Find Ollama on your computers, download models and see whether they run on the GPU."],
   instances: ["Manage installed servers", "Start, stop, configure, inspect, and open files for each instance - an installed server managed by AnxHost."],
   docker: ["Manage containers", "View Docker containers, images, volumes, networks, logs, and actions for the selected system / node."],
   files: ["Browse and edit files", "Open local or Agent-backed file targets. File actions run against the selected storage profile and system."],
@@ -5033,6 +5034,12 @@ function showPage(pageName) {
     window.AnxBlueprintsPage?.hide();
   }
 
+  if (safePageName === "ai") {
+    window.AnxAiPage?.show();
+  } else {
+    window.AnxAiPage?.hide();
+  }
+
   if (safePageName === "docker") {
     refreshDockerStatus();
     if (!document.hidden) startDockerPagePolling();
@@ -5166,6 +5173,9 @@ async function refreshActiveWorkspace() {
       break;
     case "blueprints":
       refreshTasks = [Promise.resolve(window.AnxBlueprintsPage?.refresh())];
+      break;
+    case "ai":
+      refreshTasks = [Promise.resolve(window.AnxAiPage?.refresh())];
       break;
     case "docker":
       refreshTasks = [refreshDockerStatus()];
@@ -21942,6 +21952,8 @@ function createServerTemplateNeedsUserInput(template) {
     (template?.userSecrets || []).some((secret) => secret.required)
     || MARKETPLACE_APPLICATION_IMPORTS[template?.importFile?.kind]
     || template?.docker?.hostFolder?.required
+    // Not required, but a hidden GPU choice means a slow server on the CPU.
+    || template?.docker?.gpu
   );
 }
 
@@ -22019,6 +22031,7 @@ function syncMarketplaceWizardFields(template) {
       : ["storageLocation"].includes(field)
         || (field === "acceptEula" && marketplaceTemplateNeedsEula(template))
         || (field === "hostFolder" && Boolean(template?.docker?.hostFolder))
+        || (field === "gpu" && Boolean(template?.docker?.gpu))
         || ((field === "applicationFile" || field === "programArguments") && Boolean(MARKETPLACE_APPLICATION_IMPORTS[template?.importFile?.kind]))
         || (field === "botToken" && Boolean(template?.userSecrets?.some((secret) => secret.field === "botToken")));
     wrapper.hidden = !shouldShow;
@@ -22138,6 +22151,15 @@ function openMarketplaceWizard(templateId, { source = "" } = {}) {
     const hostFolderHelp = document.querySelector("[data-marketplace-host-folder-help]");
     if (hostFolderLabel) hostFolderLabel.textContent = hostFolder?.label || "Folder";
     if (hostFolderHelp) hostFolderHelp.textContent = hostFolder?.help || "The full path of the folder on the chosen computer. It is shared read-only.";
+  }
+  // An application that can use a GPU offers the ones it supports. CPU is the
+  // default: AnxHost cannot know here which card the computer really has.
+  const gpuField = getMarketplaceField("gpu");
+  if (gpuField) {
+    const labels = { nvidia: "NVIDIA", amd: "AMD" };
+    const supported = Object.keys(template?.docker?.gpu || {}).filter((gpu) => labels[gpu]);
+    gpuField.replaceChildren(...["", ...supported].map((gpu) => new Option(labels[gpu] || "None (CPU only)", gpu)));
+    gpuField.value = "";
   }
   if (startField) {
     startField.checked = !template.manualStartRequired;
@@ -22358,6 +22380,7 @@ function collectMarketplaceInstallOptions() {
     playitTunnel: Boolean(getMarketplaceField("playitTunnel")?.checked),
     acceptEula: Boolean(getMarketplaceField("acceptEula")?.checked),
     hostFolder: template?.docker?.hostFolder ? (getMarketplaceField("hostFolder")?.value || "").trim() : "",
+    gpu: template?.docker?.gpu ? getMarketplaceField("gpu")?.value || "" : "",
     applicationFileToken: template?.importFile ? marketplaceApplicationFile?.token || "" : "",
     programArguments: template?.importFile ? (getMarketplaceField("programArguments")?.value || "").trim() : "",
     start: Boolean(getMarketplaceField("start")?.checked),

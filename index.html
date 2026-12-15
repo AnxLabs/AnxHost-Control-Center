@@ -25,6 +25,7 @@
     <link rel="stylesheet" href="src/renderer/anxhost/tools.css">
     <link rel="stylesheet" href="src/renderer/anxhost/account.css">
     <link rel="stylesheet" href="src/renderer/anxhost/blueprints.css">
+    <link rel="stylesheet" href="src/renderer/anxhost/ai.css">
   </head>
   <body>
     <section class="startup-screen" data-startup-screen data-testid="shell-startup" aria-label="AnxHost Control Center startup">
@@ -382,6 +383,15 @@
               </svg>
             </span>
             <span class="nav-item__label" data-nav-label>Blueprints</span>
+          </button>
+          <button class="nav-item" type="button" data-page-target="ai" data-page-label="AI" data-nav-description="Ollama and the AI models on your computers" data-tooltip="AI" aria-label="AI">
+            <span class="nav-item__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <rect x="7" y="7" width="10" height="10" rx="2"></rect>
+                <path d="M10 7V4M14 7V4M10 20v-3M14 20v-3M7 10H4M7 14H4M20 10h-3M20 14h-3"></path>
+              </svg>
+            </span>
+            <span class="nav-item__label" data-nav-label>AI</span>
           </button>
           <button class="nav-item" type="button" data-page-target="ssh" data-page-label="SSH" data-nav-description="SSH sessions and server consoles" data-tooltip="Terminal" aria-label="Terminal">
             <span class="nav-item__icon" aria-hidden="true">
@@ -1632,6 +1642,7 @@
                         <label class="ssh-field" data-marketplace-field-wrap="serverType"><span>Server type</span><select data-marketplace-field="serverType"><option>Vanilla</option><option>Paper</option><option>Purpur</option><option>Fabric</option><option>Quilt</option><option>Forge</option><option>NeoForge</option></select></label>
                         <label class="ssh-field" data-marketplace-field-wrap="storageLocation"><span>Storage folder</span><input type="text" data-marketplace-field="storageLocation" placeholder="data"></label>
                         <label class="ssh-field" data-marketplace-field-wrap="hostFolder" hidden><span data-marketplace-host-folder-label>Media folder</span><input type="text" data-marketplace-field="hostFolder" placeholder="D:\Media or /srv/media" autocomplete="off" spellcheck="false"><small data-marketplace-host-folder-help>The full path of the folder on the chosen computer. It is shared read-only.</small></label>
+                        <label class="ssh-field" data-marketplace-field-wrap="gpu" hidden><span>Graphics card (GPU)</span><select data-marketplace-field="gpu"></select><small>Linux computers only. NVIDIA needs the NVIDIA Container Toolkit, AMD needs the ROCm driver. Without a GPU, models run on the CPU.</small></label>
                         <div class="ssh-field" data-marketplace-field-wrap="applicationFile" hidden><span data-marketplace-application-label>Application (.jar)</span><button class="inline-action" type="button" data-marketplace-choose-application>Choose .jar…</button><small data-marketplace-application-name>No file chosen.</small><small>Deploy only applications you trust. It runs with the AnxHost Agent's permissions on that computer (never as administrator) and can read and change that account's files.</small></div>
                         <label class="ssh-field" data-marketplace-field-wrap="botToken" hidden><span>Bot token</span><input type="password" data-marketplace-field="botToken" autocomplete="off" spellcheck="false"><small>Stored encrypted by the chosen computer's AnxHost Agent and given to the bot as DISCORD_TOKEN when it starts. AnxHost never shows it again or saves it in the bot's files or settings.</small></label>
                         <label class="ssh-field" data-marketplace-field-wrap="programArguments" hidden><span>Program arguments (optional)</span><input type="text" data-marketplace-field="programArguments" placeholder="--port 8080" autocomplete="off" spellcheck="false"></label>
@@ -3063,6 +3074,21 @@
             <button class="ahx-tab" type="button" role="tab" data-blueprints-tab="deployments" aria-selected="false">Deployments <span class="ahx-badge" data-blueprints-deployment-count hidden></span></button>
           </div>
           <div class="blueprints-content" data-blueprints-content role="tabpanel" aria-live="polite"></div>
+        </section>
+
+        <section class="page" data-page="ai" aria-labelledby="ai-title">
+          <header class="page-header">
+            <div>
+              <p class="eyebrow">Run</p>
+              <h1 id="ai-title">AI</h1>
+              <p class="lede">Run AI models on your own computers with Ollama. AnxHost uses the Ollama you already have.</p>
+            </div>
+            <div class="page-header__actions settings-actions">
+              <label class="ssh-field ai-computer"><span>Computer</span><select data-ai-computer></select></label>
+              <button class="inline-action" type="button" data-ai-refresh>Refresh</button>
+            </div>
+          </header>
+          <div class="ai-content" data-ai-content aria-live="polite"></div>
         </section>
 
         <section class="page" data-page="backups">
@@ -5265,7 +5291,7 @@
                 <label class="settings-check settings-check--toggle"><input type="checkbox" data-setting="ai.enabled"><span>Turn on AI assistance</span></label>
                 <label class="settings-field"><span>Model provider</span><select data-setting="ai.provider"><option value="deterministic">Built-in (no model)</option><option value="ollama">Ollama (a model you run)</option><option value="sona">Sona (not available yet)</option></select></label>
                 <label class="settings-field"><span>Ollama address</span><input type="url" data-setting="ai.ollamaUrl" placeholder="http://127.0.0.1:11434"></label>
-                <label class="settings-field"><span>Ollama model</span><input data-setting="ai.ollamaModel" placeholder="qwen2.5:3b-instruct"></label>
+                <label class="settings-field"><span>Ollama model</span><input data-setting="ai.ollamaModel" list="ai-ollama-models" placeholder="qwen2.5:3b-instruct"><datalist id="ai-ollama-models"></datalist></label>
                 <label class="settings-check settings-check--toggle"><input type="checkbox" data-setting="ai.modelExplanations"><span>Let the model write a plain-English summary</span></label>
                 <label class="settings-check settings-check--toggle"><input type="checkbox" data-setting="ai.avoidLocalGameServers"><span>Don't use a model on this PC while it runs game servers</span></label>
                 <label class="settings-check settings-check--toggle"><input type="checkbox" data-setting="ai.keepModelLoaded"><span>Keep the model loaded between questions (uses memory)</span></label>
@@ -5936,5 +5962,6 @@
     <script src="src/renderer/assistantPanel.js"></script>
     <script src="src/renderer/addStorageDialog.js"></script>
     <script src="src/renderer/blueprintsPage.js"></script>
+    <script src="src/renderer/aiPage.js"></script>
   </body>
 </html>

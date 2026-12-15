@@ -10,6 +10,7 @@
 // own Docker policy gate (src/shared/dockerPolicy.js) refuses it again.
 
 const crypto = require("crypto");
+const { GPU_PROFILES, readGpuChoice } = require("./dockerGpu");
 
 const IMAGE_PATTERN = /^[a-z0-9][a-z0-9._/-]{0,199}(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(?:@sha256:[a-f0-9]{64})?$/;
 const VOLUME_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
@@ -28,7 +29,7 @@ const FORBIDDEN_DOCKER_KEYS = Object.freeze([
   "pid", "ipc", "securityOpt", "security_opt", "entrypoint", "user", "policyGrant",
 ]);
 const ALLOWED_DOCKER_KEYS = Object.freeze([
-  "image", "ports", "volumes", "environment", "secrets", "restartPolicy", "command", "hostFolder",
+  "image", "ports", "volumes", "environment", "secrets", "restartPolicy", "command", "hostFolder", "gpu",
 ]);
 
 // Folders a user may never hand to a container, even read-only: the system
@@ -128,6 +129,20 @@ function findDockerTemplateProblems(template = {}) {
 
   if (docker.command !== undefined && (!Array.isArray(docker.command) || docker.command.some((entry) => typeof entry !== "string"))) {
     problems.push("docker.command must be a list of strings.");
+  }
+
+  // The GPUs the application supports, each with the image it needs. The user
+  // picks one when installing; without a choice it runs on the CPU.
+  if (docker.gpu !== undefined) {
+    const entries = docker.gpu && typeof docker.gpu === "object" && !Array.isArray(docker.gpu) ? Object.entries(docker.gpu) : [];
+    if (!entries.length) problems.push("docker.gpu must list the supported GPUs.");
+    for (const [gpu, variant] of entries) {
+      if (!Object.hasOwn(GPU_PROFILES, gpu)) problems.push(`docker.gpu.${gpu} is not supported.`);
+      const gpuImage = String(variant?.image || "");
+      if (!variant || typeof variant !== "object" || Object.keys(variant).some((key) => key !== "image") || !IMAGE_PATTERN.test(gpuImage) || !/[:@]/.test(gpuImage.slice(gpuImage.lastIndexOf("/") + 1))) {
+        problems.push(`docker.gpu.${gpu} must name an image with a tag or digest, and nothing else.`);
+      }
+    }
   }
 
   // One folder from the computer, chosen by the user at install time, always
@@ -276,6 +291,14 @@ function buildDockerInstallRequest(template = {}, context = {}) {
       // this read-only folder the user chose.
       payload.policyGrant = { hostMount: true };
     }
+  }
+  const gpu = readGpuChoice(context.gpu);
+  if (gpu) {
+    if (!docker.gpu?.[gpu]) throw Object.assign(new Error("This application cannot use that GPU."), { code: "INVALID_DOCKER_GPU", details: { field: "gpu", retryable: false } });
+    payload.gpu = gpu;
+    payload.image = docker.gpu[gpu].image;
+    // The explicit grant the Agent asks for, given by the user's choice.
+    payload.policyGrant = { ...payload.policyGrant, gpuAccess: true };
   }
   if (Object.keys(environment).length > 0) payload.environment = environment;
   if (volumes.length > 0) payload.volumes = volumes.map((volume) => `${volume.name}:${volume.target}`);

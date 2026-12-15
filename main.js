@@ -24,6 +24,7 @@ const { registerPlayitIpc } = require("./src/ipc/playitIpc");
 const { registerPublicAccessIpc } = require("./src/ipc/publicAccessIpc");
 const { registerAnxNetIpc } = require("./src/ipc/anxnetIpc");
 const { registerBlueprintsIpc } = require("./src/ipc/blueprintsIpc");
+const { registerOllamaIpc } = require("./src/ipc/ollamaIpc");
 // Visible product name (216-B1); internal identifiers stay AnxOS (FROZEN_IDENTIFIERS.md).
 const PRODUCT_NAME = require("./src/shared/productBrand").productName;
 const anxnetService = require("./src/services/anxnetService");
@@ -908,6 +909,7 @@ app.whenReady().then(async () => {
   registerInstancesIpc();
   registerMarketplaceIpc();
   registerBlueprintsIpc();
+  registerOllamaIpc();
   registerMaintenanceIpc();
   registerNodesIpc();
   registerComputersIpc();

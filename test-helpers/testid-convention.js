@@ -18,6 +18,7 @@ const AREAS = Object.freeze([
   "security", "settings", "workspace", "dialog", "operation", "phone", "gallery",
   // Build 219
   "blueprints",
+  "ai",
 ]);
 
 // Testids that existed before Build 216. They keep working unchanged because

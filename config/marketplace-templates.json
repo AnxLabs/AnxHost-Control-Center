@@ -4339,5 +4339,95 @@
       "notes": "Requires Docker on the chosen computer. The first start takes a minute or two."
     },
     "configNotes": "This is a utility, not a game server. Open http://127.0.0.1:<port> in a browser on the computer it runs on (it is private to that computer) and sign in as \"admin\" with the password shown after install. Accounts and settings are kept in a volume."
+  },
+  {
+    "id": "ollama",
+    "displayName": "Ollama",
+    "description": "Run AI models on your own computer. Download and manage them on the AI page.",
+    "icon": "OL",
+    "screenshots": [],
+    "author": "AnxOS",
+    "version": "1.0.0",
+    "category": "Applications",
+    "workloadKind": "service",
+    "runtime": "docker",
+    "instanceType": "docker-container",
+    "startupType": "docker-image",
+    "defaultRam": "8G",
+    "defaultPorts": [
+      11434
+    ],
+    "tags": [
+      "ai",
+      "llm",
+      "models",
+      "ollama",
+      "docker",
+      "service"
+    ],
+    "downloadSource": {
+      "type": "docker",
+      "image": "ollama/ollama:latest",
+      "required": true
+    },
+    "docker": {
+      "image": "ollama/ollama:latest",
+      "ports": [
+        "127.0.0.1:11434:11434"
+      ],
+      "volumes": [
+        {
+          "name": "models",
+          "target": "/root/.ollama",
+          "label": "Downloaded models"
+        }
+      ],
+      "gpu": {
+        "nvidia": {
+          "image": "ollama/ollama:latest"
+        },
+        "amd": {
+          "image": "ollama/ollama:rocm"
+        }
+      },
+      "restartPolicy": "unless-stopped"
+    },
+    "compatibility": {
+      "requires": [
+        "docker"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "architectures": [
+        "amd64",
+        "arm64"
+      ]
+    },
+    "updateCheck": {
+      "type": "docker-tag",
+      "image": "ollama/ollama",
+      "tag": "latest"
+    },
+    "installMetadata": {
+      "method": "docker",
+      "source": "Docker Hub ollama/ollama (official image)",
+      "notes": "Requires Docker on the chosen computer. If Ollama is already installed there, use the AI page instead."
+    },
+    "configNotes": "This is an application, not a game server. If Ollama is already installed on that computer, you don't need this: the AI page finds it. Ollama has no sign-in, so it can be reached only from the computer it runs on. A GPU can be used on Linux only: NVIDIA with the NVIDIA Container Toolkit, AMD with the ROCm driver. The memory limit must be larger than the models you run.",
+    "installScript": [
+      "check-computer",
+      "pull-image",
+      "create-container",
+      "verify",
+      "start"
+    ],
+    "configurationSchema": [
+      "name",
+      "storageLocation",
+      "port",
+      "memory"
+    ],
+    "installerType": "docker-image"
   }
 ]

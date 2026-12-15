@@ -245,6 +245,7 @@ const IPC_FAMILIES = [
     guard: "permission",
     allow: ["owner-unlocked", "operator-unlocked", "viewer-unlocked"],
     channels: [
+      "ollama:getStatus",
       "docker:getSnapshot", "docker:listContainers", "docker:inspectContainer", "docker:listImages",
       "docker:inspectImage", "docker:listNetworks", "docker:listVolumes", "docker:inspectVolume",
       "docker:inspectNetwork", "docker:listComposeProjects", "docker:getLogs", "docker:getStats",
@@ -271,6 +272,7 @@ const IPC_FAMILIES = [
     guard: "permission",
     allow: ["owner-unlocked"],
     channels: [
+      "ollama:start", "ollama:pullModel", "ollama:cancelPull", "ollama:unloadModel", "ollama:deleteModel",
       "docker:create", "docker:pullImage", "docker:rename", "docker:exec", "docker:updateService",
       "docker:createNetwork", "docker:connectNetwork", "docker:disconnectNetwork",
     ],
@@ -991,6 +993,8 @@ const REST_FAMILIES = [
   { id: "rest-instances-lifecycle", tier: "instance:lifecycle", publicRoute: false, routes: [{ method: "POST", path: "/api/v1/instances/matrix-probe/start" }] },
   { id: "rest-instances-delete", tier: "instance:delete", publicRoute: false, routes: [{ method: "DELETE", path: "/api/v1/instances/matrix-probe" }] },
   { id: "rest-docker-read", tier: "docker:read", publicRoute: false, routes: [{ method: "GET", path: "/api/v1/docker" }] },
+  { id: "rest-ollama-read", tier: "docker:read", publicRoute: false, routes: [{ method: "GET", path: "/api/v1/ollama/matrix-probe" }] },
+  { id: "rest-ollama-write", tier: "docker:write", publicRoute: false, routes: [{ method: "POST", path: "/api/v1/ollama/matrix-probe" }] },
   { id: "rest-docker-write", tier: "docker:write", publicRoute: false, routes: [{ method: "POST", path: "/api/v1/docker/matrix-probe" }] },
   { id: "rest-dependencies-read", tier: "dependencies:read", publicRoute: false, routes: [{ method: "GET", path: "/api/v1/dependencies/catalog" }] },
   { id: "rest-dependencies-write", tier: "dependencies:write", publicRoute: false, routes: [{ method: "POST", path: "/api/v1/dependencies/matrix-probe/install" }] },

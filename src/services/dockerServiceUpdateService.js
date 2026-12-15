@@ -21,6 +21,7 @@
 //     never pinned to the old values.
 
 const { readContainerRunState } = require("../shared/marketplaceDockerTemplate");
+const { readContainerGpu } = require("../shared/dockerGpu");
 
 const VERIFY_SECONDS = 20;
 const VERIFY_STEP_MS = 4000;
@@ -99,6 +100,13 @@ function buildReplacementSpec(entry, template) {
     }
   }
 
+  // Devices were dropped without a word before Build 221; a container that had
+  // a GPU would have come back on the CPU.
+  const { gpu, other: otherDevices } = readContainerGpu(entry);
+  if (otherDevices.length || (gpu && !docker.gpu?.[gpu])) {
+    throw updateError("The container uses a device AnxHost did not give it, so it was not updated. Update it on the Docker page.", "DOCKER_UPDATE_UNEXPECTED_DEVICE", { devices: otherDevices });
+  }
+
   const keptLabels = {};
   for (const [key, value] of Object.entries(labels)) if (key.startsWith("anxos.")) keptLabels[key] = String(value);
   keptLabels["anxos.previous-image"] = String(entry?.Image || "");
@@ -119,6 +127,10 @@ function buildReplacementSpec(entry, template) {
   if (binds.length) {
     spec.binds = binds;
     spec.policyGrant = { hostMount: true };
+  }
+  if (gpu) {
+    spec.gpu = gpu;
+    spec.policyGrant = { ...spec.policyGrant, gpuAccess: true };
   }
   return spec;
 }

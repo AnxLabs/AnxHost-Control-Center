@@ -1,0 +1,96 @@
+/* AnxHost CC AI page (Build 221).
+ *
+ * Same rules as the other AnxHost files: :root[data-shell="ahx"] first,
+ * --ahx-* tokens only, no :is() lists. Cards, tables, banners and progress
+ * bars come from patterns.css; this file only lays them out.
+ */
+
+:root[data-shell="ahx"] .ai-content,
+:root[data-shell="ahx"] .ai-server {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ahx-space-4);
+  min-width: 0;
+}
+
+:root[data-shell="ahx"] .ai-server {
+  padding: var(--ahx-space-5);
+}
+
+:root[data-shell="ahx"] .ai-server__header,
+:root[data-shell="ahx"] .ai-pull__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ahx-space-3);
+}
+
+:root[data-shell="ahx"] .ai-server__title h2,
+:root[data-shell="ahx"] .ai-section h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+:root[data-shell="ahx"] .ai-server__title h2 {
+  font-size: var(--ahx-text-lg);
+}
+
+:root[data-shell="ahx"] .ai-section h3 {
+  font-size: var(--ahx-text-md);
+}
+
+:root[data-shell="ahx"] .ai-section,
+:root[data-shell="ahx"] .ai-pull {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ahx-space-2);
+  min-width: 0;
+}
+
+:root[data-shell="ahx"] .ai-section p,
+:root[data-shell="ahx"] .ai-muted {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+:root[data-shell="ahx"] .ai-muted {
+  max-width: 72ch;
+  color: var(--ahx-text-secondary);
+  font-size: var(--ahx-text-sm);
+}
+
+:root[data-shell="ahx"] .ai-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ahx-space-2);
+}
+
+:root[data-shell="ahx"] .ai-actions--end {
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+}
+
+:root[data-shell="ahx"] .ai-table td:first-child {
+  font-weight: var(--ahx-weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+:root[data-shell="ahx"] .ai-download {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--ahx-space-3);
+}
+
+:root[data-shell="ahx"] .ai-download .ssh-field {
+  flex: 1 1 280px;
+  max-width: 480px;
+}
+
+:root[data-shell="ahx"] .ai-computer {
+  min-width: 180px;
+  padding-top: 0;
+  border-top: 0;
+}

@@ -227,6 +227,42 @@ async function getDockerSnapshot(options = {}) {
   return getAgentDockerSnapshot(options);
 }
 
+// Build 221: the Ollama servers of one computer and their models. This PC is
+// handled here, another computer by its Agent.
+const OLLAMA_AGENT_ROUTES = Object.freeze({
+  getStatus: { pathname: "/api/v1/ollama/status", timeoutMs: 30000 },
+  pullModel: { pathname: "/api/v1/ollama/models/pull", timeoutMs: 30000 },
+  cancelPull: { pathname: "/api/v1/ollama/pulls/cancel", timeoutMs: 15000 },
+  unloadModel: { pathname: "/api/v1/ollama/models/unload", timeoutMs: 45000 },
+  deleteModel: { pathname: "/api/v1/ollama/models/delete", timeoutMs: 45000 },
+});
+
+async function runOllamaOperation(operation, { nodeId: requestedNodeId, ...payload } = {}) {
+  const options = { nodeId: requestedNodeId || undefined };
+  const nodeId = getRequestNodeId(options);
+  if (isApplicationHostTarget(options)) {
+    return withNodeContext(await require("../shared/ollamaService")[operation](payload), nodeId);
+  }
+  const route = OLLAMA_AGENT_ROUTES[operation];
+  if (!route) {
+    throw Object.assign(new Error("Start Ollama on that computer, then refresh."), { code: "OLLAMA_START_UNSUPPORTED", statusCode: 409 });
+  }
+  try {
+    return withNodeContext(await agentClient.requestJson(route.pathname, {
+      config: getOptionalNodeConfig(options),
+      timeoutMs: route.timeoutMs,
+      ...(operation === "getStatus" ? {} : { method: "POST", body: payload }),
+    }), nodeId);
+  } catch (error) {
+    // An Agent older than Build 221 has no such route. A missing server or
+    // model is also a 404, with its own code.
+    if (error?.status === 404 && !/^OLLAMA_/.test(String(getAgentErrorCode(error) || ""))) {
+      throw Object.assign(new Error("Update the AnxHost Agent on this computer to manage Ollama here."), { code: "OLLAMA_AGENT_UPDATE_REQUIRED", statusCode: 409 });
+    }
+    throw error;
+  }
+}
+
 async function createDockerContainer(payload = {}) {
   const nodeId = getRequestNodeId(payload);
   assertDockerEnabledForNode(payload);
@@ -1220,6 +1256,7 @@ module.exports = {
   dockerComposeAction,
   execDockerContainer,
   preflightDockerContainer,
+  runOllamaOperation,
   deleteInstance,
   duplicateInstance,
   deleteInstanceFile,

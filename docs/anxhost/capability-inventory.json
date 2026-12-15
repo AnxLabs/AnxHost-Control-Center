@@ -2,6 +2,86 @@
  "generatedFrom": "scripts/anxhost-capability-inventory.js",
  "rows": [
   {
+   "id": "CAP-AI-ACT-ai-action",
+   "kind": "action",
+   "area": "page:ai",
+   "hook": "data-ai-action=*",
+   "wave": "221",
+   "destination": "AI"
+  },
+  {
+   "id": "CAP-AI-CTL-ai-refresh",
+   "kind": "control",
+   "area": "page:ai",
+   "hook": "data-ai-refresh",
+   "wave": "221",
+   "destination": "AI"
+  },
+  {
+   "id": "CAP-AI-IN-ai-computer",
+   "kind": "input",
+   "area": "page:ai",
+   "hook": "data-ai-computer",
+   "wave": "221",
+   "destination": "AI"
+  },
+  {
+   "id": "CAP-AI-IPC-ollama-cancelpull",
+   "kind": "ipc",
+   "area": "page:ai",
+   "hook": "api.ollama.cancelPull",
+   "wave": "221",
+   "destination": "AI"
+  },
+  {
+   "id": "CAP-AI-IPC-ollama-deletemodel",
+   "kind": "ipc",
+   "area": "page:ai",
+   "hook": "api.ollama.deleteModel",
+   "wave": "221",
+   "destination": "AI"
+  },
+  {
+   "id": "CAP-AI-IPC-ollama-getstatus",
+   "kind": "ipc",
+   "area": "page:ai",
+   "hook": "api.ollama.getStatus",
+   "wave": "221",
+   "destination": "AI"
+  },
+  {
+   "id": "CAP-AI-IPC-ollama-pullmodel",
+   "kind": "ipc",
+   "area": "page:ai",
+   "hook": "api.ollama.pullModel",
+   "wave": "221",
+   "destination": "AI"
+  },
+  {
+   "id": "CAP-AI-IPC-ollama-start",
+   "kind": "ipc",
+   "area": "page:ai",
+   "hook": "api.ollama.start",
+   "wave": "221",
+   "destination": "AI"
+  },
+  {
+   "id": "CAP-AI-IPC-ollama-unloadmodel",
+   "kind": "ipc",
+   "area": "page:ai",
+   "hook": "api.ollama.unloadModel",
+   "wave": "221",
+   "destination": "AI"
+  },
+  {
+   "id": "CAP-AI-PAGE-page-ai",
+   "kind": "page",
+   "area": "page:ai",
+   "hook": "data-page=ai",
+   "wave": "221",
+   "destination": "AI"
+  },
+  {
    "id": "CAP-BLUEPRINT-ACT-blueprint-action",
    "kind": "action",
    "area": "page:blueprints",
@@ -894,6 +974,14 @@
    "kind": "nav",
    "area": "region:sidebar",
    "hook": "data-page-target=agent-control",
+   "wave": "A1",
+   "destination": "Shell › Sidebar (new information architecture)"
+  },
+  {
+   "id": "CAP-NAV-NAV-page-target-ai",
+   "kind": "nav",
+   "area": "region:sidebar",
+   "hook": "data-page-target=ai",
    "wave": "A1",
    "destination": "Shell › Sidebar (new information architecture)"
   },
@@ -3594,6 +3682,14 @@
    "destination": "Add Server, inside the main window"
   },
   {
+   "id": "CAP-MKT-IN-marketplace-field-gpu",
+   "kind": "input",
+   "area": "page:marketplace",
+   "hook": "data-marketplace-field=gpu",
+   "wave": "A4",
+   "destination": "Add Server, inside the main window"
+  },
+  {
    "id": "CAP-MKT-IN-marketplace-field-hostfolder",
    "kind": "input",
    "area": "page:marketplace",
@@ -4190,6 +4286,14 @@
    "kind": "template",
    "area": "page:marketplace",
    "hook": "template:node-app-import",
+   "wave": "A4",
+   "destination": "Add Server, inside the main window"
+  },
+  {
+   "id": "CAP-MKT-TPL-template-ollama",
+   "kind": "template",
+   "area": "page:marketplace",
+   "hook": "template:ollama",
    "wave": "A4",
    "destination": "Add Server, inside the main window"
   },

@@ -3,12 +3,52 @@
 This file holds the plan of the build in progress first, then the plans of
 earlier builds, kept unchanged as the record.
 
-- **Build 220: Operation Fleet** (v2.1, stopped at the signed RC1 approval gate, below)
+- **Build 221: Ollama and AI hosting** (in development, below)
+- **Build 220: Operation Fleet** (published 2026-12-13 as `v2.1-build220`, below)
 - **Build 219: Operation Blueprints** (published 2026-12-09 as `v2.0-build219` from RC9 `f992e530`, below)
 - **Build 218: Operation Unity** (published 2026-11-28 as `v2.0-build218` from RC1 `dbd9f80d`, below)
 - **Build 217: Operation Refinement** (published 2026-11-27 as `v2.0-build217` from RC1 `9e1b3455`, below)
 - **Build 216: AnxHost CC Rebirth** (complete; published 2026-11-27, see
   "Build 216" further down)
+
+---
+
+# Build 221: Ollama and AI hosting
+
+| Field | Value |
+| --- | --- |
+| Status | Local development done 2026-12-15. Not pushed, no version bump, no RC. |
+| Baseline | `origin/dev` at `8ec0a6b3` |
+| Development branch | `claude/anxhost-build-221-ollama` |
+| Direction | ANXHOST-NORTHSTAR; owner's brief and GPU correction of 2026-12-15 |
+
+**Goal:** find Ollama on any connected computer, manage its models without a command line, and say truthfully whether
+they run on the GPU. NVIDIA, AMD and CPU are equal; an existing native Ollama comes before Docker.
+
+| Part | Where |
+| --- | --- |
+| Servers, models, downloads, backend | `src/shared/ollamaService.js`, used by the app and the Agent |
+| Agent route, `docker:read` / `docker:write` | `agent/src/routes/ollama.js` |
+| App | `src/ipc/ollamaIpc.js`, `runOllamaOperation` in `serviceRouter.js`, `src/renderer/aiPage.js` |
+| GPU for containers: two fixed choices, explicit grant | `src/shared/dockerGpu.js`, `dockerPolicy.js`, `dockerService.js` |
+| Marketplace template `ollama`, GPU choice, kept by an update | `marketplaceDockerTemplate.js`, `dockerServiceUpdateService.js` |
+
+**Decisions**
+
+1. Servers are found on the computer and named by id. No request carries an address, so an Agent cannot be used to
+   reach another host. `OLLAMA_HOST` of another computer is ignored.
+2. The backend is Ollama's own report, never a guess from the card's name: on the owner's PC the same card and version
+   used ROCm on most starts and the CPU on one.
+3. Free-form device passthrough stays refused. An older Agent that would ignore the GPU choice is refused first.
+4. The Docker template publishes Ollama on 127.0.0.1 only, because Ollama has no sign-in.
+
+**Out of scope:** model catalog (Build 222), other AI servers, chat apps, AMD usage graphs, Vulkan settings.
+
+**Evidence:** `ollama-service-smoke` (14), `ai-page-ui-qa` (9, real app and real Agent, stand-in Ollama), and one run of
+the real service against Ollama 0.40.8 on the RX 9060 XT: ROCm reported, model fully on the GPU, unload and delete work.
+A completed download was tested with the stand-in only. Limits: `docs/KNOWN_LIMITATIONS.md`.
+
+**Left for the release gate:** version bump, release notes, `rc:validate`, `qa:release`, signed RC.
 
 ---
 

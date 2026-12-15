@@ -209,7 +209,7 @@ const loadedIpcModuleFiles = new Set([
   "maintenanceIpc.js", "nodesIpc.js", "networkInventoryIpc.js", "infrastructureInventoryIpc.js", "workloadIpc.js", "ownerWorkspaceIpc.js",
   "filesIpc.js", "settingsIpc.js", "sshIpc.js", "alertsIpc.js", "webhookAlertsIpc.js",
   "networkIpc.js", "telemetryIpc.js", "notificationsIpc.js", "computersIpc.js", "mobileGatewayIpc.js",
-  "aiOperationsIpc.js", "blueprintsIpc.js",
+  "aiOperationsIpc.js", "blueprintsIpc.js", "ollamaIpc.js",
 ]);
 // accountIpc.js delegates to accountAuthIpc.registerAccountAuthIpc (which IS
 // loaded here); loading it again would double-register the account channels.
@@ -256,6 +256,7 @@ try {
   require("../src/ipc/instancesIpc").registerInstancesIpc();
   require("../src/ipc/marketplaceIpc").registerMarketplaceIpc();
   require("../src/ipc/blueprintsIpc").registerBlueprintsIpc();
+  require("../src/ipc/ollamaIpc").registerOllamaIpc();
   require("../src/ipc/maintenanceIpc").registerMaintenanceIpc();
   require("../src/ipc/nodesIpc").registerNodesIpc();
   require("../src/ipc/computersIpc").registerComputersIpc();

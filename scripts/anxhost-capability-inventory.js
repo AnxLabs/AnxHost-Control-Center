@@ -37,6 +37,7 @@ const DEST = {
   "page:docker": ["DOCKER", "Tools › Docker", "Docker", "A6"],
   "page:marketplace": ["MKT", "Add Server (Marketplace and Create Server; separate windows)", "Add Server, inside the main window", "A4"],
   "page:blueprints": ["BLUEPRINT", "Blueprints (Build 219)", "Blueprints", "219-A2"],
+  "page:ai": ["AI", "AI (Build 221)", "AI", "221"],
   "page:instances": ["SRV", "My Servers and the server view", "My Servers", "A3"],
   "page:ssh": ["SSH", "Tools › SSH", "Terminal › SSH", "A8"],
   "page:files": ["FILES", "Tools › Files", "Files", "A8"],
@@ -98,7 +99,7 @@ const NAMESPACE_AREA = {
   developerUpdates: "region:dev-update-modal", maintenance: "page:maintenance", account: "region:security-gate",
   window: "region:titlebar", anxWindow: "region:titlebar", system: "page:dashboard", amp: "page:dashboard", playit: "page:playit",
   anxnet: "page:nodes", mobile: "page:security", networkInventory: "page:network", webhookAlerts: "page:settings",
-  infrastructureInventory: "page:nodes", publicAccess: "page:playit", docker: "page:docker", marketplace: "page:marketplace", blueprints: "page:blueprints",
+  infrastructureInventory: "page:nodes", publicAccess: "page:playit", docker: "page:docker", marketplace: "page:marketplace", blueprints: "page:blueprints", ollama: "page:ai",
   dependencies: "page:marketplace", instances: "page:instances", actions: "page:instances", backups: "page:backups",
   workload: "page:instances", nodes: "page:nodes", alerts: "page:notifications", endpoints: "page:network",
   connectivity: "page:network", providers: "page:network", telemetry: "page:dashboard", notifications: "page:notifications",
@@ -119,7 +120,7 @@ const DYNAMIC_ATTR_AREA = {
 // Renderer modules -> area, for hooks they create that index.html does not have.
 const MODULE_AREA = {
   "addonsTab.js": "page:instances", "agentAutoUpdate.js": "page:agent-control", "anxnetPanel.js": "page:nodes",
-  "blueprintsPage.js": "page:blueprints", "fleetHealth.js": "page:nodes",
+  "blueprintsPage.js": "page:blueprints", "aiPage.js": "page:ai", "fleetHealth.js": "page:nodes",
   "assistantPanel.js": "region:assistant-panel", "dockerWorkspace.js": "page:docker", "dropNavigationGuard.js": "region:shell",
   "filesDrop.js": "page:files", "homeDashboard.js": "page:dashboard", "phoneAccessPanel.js": "page:security",
   "playersPanel.js": "page:instances", "serverBackups.js": "page:instances", "serverFleet.js": "page:instances",

@@ -37,6 +37,8 @@ const MOTIFS = {
   "falls": `<path ${S} d="M34 34h60"/><path ${S} d="M42 46c0 10 6 12 6 22s-6 12-6 22M64 46c0 10 6 12 6 22s-6 12-6 22M86 46c0 10 6 12 6 22s-6 12-6 22"/>`,
   "links": `<rect ${S} x="26" y="50" width="40" height="28" rx="14"/><rect ${S} x="62" y="50" width="40" height="28" rx="14"/>`,
   "strata": `<path ${S} d="M30 44h68M30 64h68M30 84h68"/><path ${S} d="M46 44v20M76 64v20M58 84v14M30 44v54h68V44"/>`,
+  // AI models on your own hardware (Build 221).
+  "model-chip": `<rect ${S} x="42" y="42" width="44" height="44" rx="10"/><path ${S} d="M54 42V30M74 42V30M54 98V86M74 98V86M42 54H30M42 74H30M98 54H86M98 74H86"/><circle ${F} cx="64" cy="64" r="8"/>`,
   // Games.
   "sword": `<path ${S} d="M88 28 52 64l12 12 36-36V28z"/><path ${S} d="M40 64l24 24M46 82 34 94M36 84l8 8"/>`,
   "helm": `<path ${S} d="M36 76a28 28 0 0 1 56 0v10H36z"/><path ${S} d="M36 70c-10-4-14-16-10-28M92 70c10-4 14-16 10-28M64 50v36"/>`,
@@ -132,6 +134,7 @@ const ART = {
   "node-app-import": ["folder-in", "#4f9c3f", "#2a3a18"],
   "it-tools": ["toolbox", "#4aa0b0", "#1a4a52"],
   "stirling-pdf": ["document", "#d0453a", "#5a1712"],
+  "ollama": ["model-chip", "#4a6fd0", "#1c2450"],
 };
 
 function svgFor(id, [motif, from, to]) {

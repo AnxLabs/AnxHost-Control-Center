@@ -12,6 +12,7 @@ const {
   policeContainerRequest,
   validateResourceLimits,
 } = require("./dockerPolicy");
+const { GPU_PROFILES, findGpuProblem, readGpuChoice } = require("./dockerGpu");
 
 const COMPOSE_FILE_CANDIDATES = ["docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml"];
 
@@ -899,6 +900,17 @@ async function inspectContainer(container) {
   return { container: target, inspect: JSON.parse(result.stdout || "[]") };
 }
 
+// Docker lists the runtimes it can use; the NVIDIA toolkit registers its own.
+async function findHostGpuProblem(gpu) {
+  if (!gpu) return null;
+  let runtimes = null;
+  if (gpu === "nvidia" && process.platform === "linux") {
+    const result = await runDockerCommand(["info", "--format", "{{json .Runtimes}}"]);
+    try { runtimes = Object.keys(JSON.parse(result.stdout || "{}") || {}); } catch { runtimes = null; }
+  }
+  return findGpuProblem(gpu, { fileExists: require("fs").existsSync, runtimes });
+}
+
 async function createContainer(payload = {}) {
   // V2-C fail-closed policy gate: privileged mode, host networking, host path
   // mounts and engine-socket mounts are denied unless the request carries an
@@ -913,6 +925,9 @@ async function createContainer(payload = {}) {
   if (limitProblems.length > 0) {
     throw new DockerServiceError(limitProblems[0].message, limitProblems[0].code, 400);
   }
+  const gpu = readGpuChoice(payload.gpu);
+  const gpuProblem = await findHostGpuProblem(gpu);
+  if (gpuProblem) throw new DockerServiceError(gpuProblem, "DOCKER_GPU_UNAVAILABLE", 409);
   const name = validateContainerTarget(payload.name || `anxhub-${Date.now()}`);
   const image = validateImage(payload.image);
   const args = ["create", "--name", name, "--restart", normalizeRestartPolicy(payload.restartPolicy)];
@@ -932,6 +947,7 @@ async function createContainer(payload = {}) {
     args.push("--cpus", String(payload.cpus));
   }
   if (payload.privileged === true) args.push("--privileged");
+  if (gpu) args.push(...GPU_PROFILES[gpu].args);
   if (payload.autoRemove === true) args.push("--rm");
   args.push(image, ...normalizeStringArray(payload.command, 64));
   // Creating and starting a container can take far longer than the 8-second
@@ -1460,6 +1476,16 @@ async function preflightContainerCreate(payload = {}) {
   } catch (error) {
     findings.push({ severity: "error", code: "INVALID_IMAGE", field: "image", message: error?.message || "A container image is required." });
   }
+  // Reported back, so the app can tell an Agent that understands the choice
+  // from an older one that would ignore it and start on the CPU.
+  let gpu = null;
+  try {
+    gpu = readGpuChoice(payload.gpu);
+    const problem = await findHostGpuProblem(gpu);
+    if (problem) findings.push({ severity: "error", code: "GPU_UNAVAILABLE", field: "gpu", message: problem });
+  } catch (error) {
+    findings.push({ severity: "error", code: "GPU_UNAVAILABLE", field: "gpu", message: error?.message || "The GPU could not be checked." });
+  }
   let requestedName = null;
   try {
     requestedName = validateContainerTarget(payload.name ?? "");
@@ -1489,6 +1515,7 @@ async function preflightContainerCreate(payload = {}) {
   return {
     engineAvailable,
     name: requestedName,
+    gpu,
     findings,
     policy: { allowed: policy.allowed, deniedKeys: policy.denials.map((flag) => flag.key) },
   };

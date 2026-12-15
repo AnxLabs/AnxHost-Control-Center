@@ -19,7 +19,8 @@ const yaml = require("js-yaml");
 // refusal. A grant answers "may this option ever be used on this host?"; the
 // declared trust level answers "may THIS workload ask for it?". When the two
 // disagree the stricter one wins.
-const { evaluateWorkloadTrust } = require("./workloadTrustPolicy");
+const { TRUST_DECLARATION_FIELDS, evaluateWorkloadTrust } = require("./workloadTrustPolicy");
+const { GPU_PROFILES } = require("./dockerGpu");
 
 // A trust refusal is reported in the same { key, label } shape as a dangerous-
 // option denial so every existing consumer (createContainer's error message,
@@ -91,6 +92,10 @@ function detectDangerousCreateOptions(payload = {}) {
   if (payload.network === "host") {
     flags.push({ key: "hostNetwork", label: "host networking" });
   }
+  // Build 221: one of the fixed GPU choices in dockerGpu.js, never a device list.
+  if (payload.gpu && payload.gpu !== "none") {
+    flags.push({ key: "gpuAccess", label: GPU_PROFILES[payload.gpu]?.label || "GPU access" });
+  }
   for (const entry of splitList(payload.volumes)) {
     const { hostPath, socket } = inspectVolumeEntry(entry);
     if (hostPath) flags.push({ key: "hostMount", label: `host path mount (${entry})` });
@@ -120,7 +125,11 @@ function policeContainerRequest(payload = {}) {
   });
   // V2-I: the workload trust verdict is appended AFTER the grant filter, so an
   // explicit grant cannot lift a tier refusal (see the module note above).
-  const trust = evaluateWorkloadTrust(payload, { kind: "container-create" });
+  // No trust level allows devices, so a request that declares one cannot also
+  // ask for a GPU: it is judged as the device access it is.
+  const declaresTrust = TRUST_DECLARATION_FIELDS.some((field) => payload[field] !== undefined);
+  const asksForGpu = flags.some((flag) => flag.key === "gpuAccess");
+  const trust = evaluateWorkloadTrust(asksForGpu && declaresTrust ? { ...payload, devices: [String(payload.gpu)] } : payload, { kind: "container-create" });
   for (const item of trust.refusals) {
     const denial = toTrustDenial(item);
     if (denials.some((existing) => existing.key === denial.key)) continue;
