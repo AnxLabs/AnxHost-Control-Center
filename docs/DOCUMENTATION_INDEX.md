@@ -35,6 +35,7 @@ gates:
 - `QA_CONTRACT_RECONCILIATION_REPORT.md`
 - `PRIVATE_ALPHA_READINESS_REPORT_FINAL.md`
 - `MASTER_ROADMAP.md`
+- `LESSONS_LEARNED.md` (search it before changing an area; short rules are in `AGENTS.md`)
 - `B0_BASELINE.md`
 - `V1_ACCEPTANCE_RECORD.md`
 - `BUILD200_RC4_ACCEPTANCE_RECORD.md`
