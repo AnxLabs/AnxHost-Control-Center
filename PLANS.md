@@ -80,6 +80,9 @@ A completed download was tested with the stand-in only. Limits: `docs/KNOWN_LIMI
 | `npm run rc:validate` (`RC_FAIL_FAST=0`) | `3e75bcff` | 458 of 460 |
 | The two failures, fixed and rerun alone | `b8166014` | 2 of 2. The full run was not repeated: only a test and a document changed. |
 | `npm run qa:release`, nothing reused | `b8166014` | 164 of 164 |
+| After the server updates: `npm run rc:validate` (`RC_FAIL_FAST=0`) | `37044471` | 458 of 461 |
+| Those three, fixed and rerun alone (only tests changed) | `b174123f` | 3 of 3 |
+| `npm run qa:release`, nothing reused | `b174123f` | 166 of 166, on the second run: the first stopped when `service-managed-ui-qa` timed out starting the app; it passed twice alone |
 
 The failures: `website:download-resilience:smoke` expected 2.0 file names although the site serves 2.1, and
 `marketplace:certification:smoke` found no row for the `ollama` template.
