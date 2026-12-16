@@ -3,7 +3,7 @@
 This file holds the plan of the build in progress first, then the plans of
 earlier builds, kept unchanged as the record.
 
-- **Build 221: Ollama and AI hosting** (v2.1, stopped at the signed RC1 approval gate, below)
+- **Build 221: Ollama and AI hosting** (v2.1, signed RC1 installed and accepted on the owner's PC, not published, below)
 - **Build 220: Operation Fleet** (published 2026-12-13 as `v2.1-build220`, below)
 - **Build 219: Operation Blueprints** (published 2026-12-09 as `v2.0-build219` from RC9 `f992e530`, below)
 - **Build 218: Operation Unity** (published 2026-11-28 as `v2.0-build218` from RC1 `dbd9f80d`, below)
@@ -17,7 +17,7 @@ earlier builds, kept unchanged as the record.
 
 | Field | Value |
 | --- | --- |
-| Status | v2.1 Build 221, validated locally 2026-12-15. Waiting for the owner to approve the push to `dev` and the signed RC1. |
+| Status | v2.1 Build 221. Signed RC1 (run 49654570296, commit `5834559b`) installed over Build 220 on the owner's PC on 2026-12-15: 0 data files missing, 2,122 program files equal to the signed build, Helper on Build 221, main pages, Ollama on the GPU, Check All and an app restart checked. Not tested: going back to Build 220 and a real server update from the installed app. Waiting for the owner's decision to publish. |
 | Baseline | `origin/dev` at `8ec0a6b3` |
 | Development branch | `claude/anxhost-build-221-ollama` |
 | Direction | ANXHOST-NORTHSTAR; owner's brief and GPU correction of 2026-12-15 |

@@ -70,6 +70,14 @@ Server updates:
   started), one Modrinth modpack (updated and started), and the TShock and FiveM files (not started). Tested with
   stand-ins only: Vanilla, Velocity, Factorio, Hytale and CurseForge modpacks use the same code but were not updated for
   real. The larger SteamCMD backup was not repeated with a real SteamCMD update, and nothing was updated on Linux.
+- A TShock server whose version was recorded by an older Agent can read "installed 1.0". That number is wrong; the
+  newest version beside it is right.
+
+Found while accepting the installed RC1, also in earlier builds:
+
+- On Windows PCs set to Alberta time, AnxHost shows times one hour early, and daily restart times and Agent update
+  windows on that PC run one hour late. Electron 43.0.0 has time zone data from 2025 (2025c), from before Alberta
+  moved to UTC-6 all year. Other programs and the Windows clock are right.
 
 ## Build 220
 
