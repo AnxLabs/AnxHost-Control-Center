@@ -69,7 +69,11 @@ Server updates:
 - Tested with real downloads on Windows: Paper, Purpur, Fabric, Forge, NeoForge, Waterfall and BungeeCord (updated and
   started), one Modrinth modpack (updated and started), and the TShock and FiveM files (not started). Tested with
   stand-ins only: Vanilla, Velocity, Factorio, Hytale and CurseForge modpacks use the same code but were not updated for
-  real. The larger SteamCMD backup was not repeated with a real SteamCMD update, and nothing was updated on Linux.
+  real. One real SteamCMD update on Linux: Palworld, through a Build 218 Agent, with a separate saves backup. The new
+  backup before an update was not repeated with a real SteamCMD update.
+- With an Agent older than Build 221, a SteamCMD server over 512 MB cannot be updated with the backup option on. The
+  window still offers it, and the update stops with only "HTTP 422" before anything changes. Make a World only backup on
+  the Backups tab, then update with the option off, or update the Agent first. Update Stopped Servers always uses it.
 - A TShock server whose version was recorded by an older Agent can read "installed 1.0". That number is wrong; the
   newest version beside it is right.
 

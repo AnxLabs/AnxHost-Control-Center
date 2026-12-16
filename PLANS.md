@@ -17,7 +17,7 @@ earlier builds, kept unchanged as the record.
 
 | Field | Value |
 | --- | --- |
-| Status | v2.1 Build 221. Signed RC1 (run 49654570296, commit `5834559b`) installed over Build 220 on the owner's PC on 2026-12-15: 0 data files missing, 2,122 program files equal to the signed build, Helper on Build 221, main pages, Ollama on the GPU, Check All and an app restart checked. Not tested: going back to Build 220 and a real server update from the installed app. Waiting for the owner's decision to publish. |
+| Status | v2.1 Build 221. Signed RC1 (run 49654570296, commit `5834559b`) installed over Build 220 on the owner's PC on 2026-12-15: 0 data files missing, 2,122 program files equal to the signed build, Helper on Build 221, main pages, Ollama on the GPU, Check All and an app restart checked. Palworld on a real Linux computer (Agent Build 218) updated from the installed app, build 25247047 to 27199143, with a saves backup made first. Not tested: going back to Build 220, and the new backup before an update with a Build 221 Agent on Linux. Waiting for the owner's decision to publish. |
 | Baseline | `origin/dev` at `8ec0a6b3` |
 | Development branch | `claude/anxhost-build-221-ollama` |
 | Direction | ANXHOST-NORTHSTAR; owner's brief and GPU correction of 2026-12-15 |
