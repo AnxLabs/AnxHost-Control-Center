@@ -79,6 +79,10 @@ Server updates:
 
 Found while accepting the installed RC1, also in earlier builds:
 
+- Right after adding a computer with a pairing code, Home and My Servers show the servers of the computer used before
+  as if they were on the new one, and Refresh keeps them. Commands go to the new computer, which answers "not found".
+  Choose another computer and then the new one again. (`pairNodeFromSettings` skips the reset that `selectNode` does,
+  and `renderInstancesSnapshot` keeps entries of another computer.)
 - On Windows PCs set to Alberta time, AnxHost shows times one hour early, and daily restart times and Agent update
   windows on that PC run one hour late. Electron 43.0.0 has time zone data from 2025 (2025c), from before Alberta
   moved to UTC-6 all year. Other programs and the Windows clock are right.
