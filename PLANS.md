@@ -17,7 +17,7 @@ earlier builds, kept unchanged as the record.
 
 | Field | Value |
 | --- | --- |
-| Status | v2.1 Build 221. Signed RC1 (run 49654570296, commit `5834559b`) installed over Build 220 on the owner's PC on 2026-12-15: 0 data files missing, 2,122 program files equal to the signed build, Helper on Build 221, main pages, Ollama on the GPU, Check All and an app restart checked. Palworld on a real Linux computer (Agent Build 218) updated from the installed app, build 25247047 to 27199143, with a saves backup made first. Not tested: going back to Build 220, and the new backup before an update with a Build 221 Agent on Linux. Four small defects found in RC1 (server list after pairing, backup option with older Agents, Alberta clock, TShock version) were fixed on 2026-12-18 for RC2; RC2 is not built yet. |
+| Status | v2.1 Build 221. Signed RC1 (run 49654570296, commit `5834559b`) installed over Build 220 on the owner's PC on 2026-12-15: 0 data files missing, 2,122 program files equal to the signed build, Helper on Build 221, main pages, Ollama on the GPU, Check All and an app restart checked. Palworld on a real Linux computer (Agent Build 218) updated from the installed app, build 25247047 to 27199143, with a saves backup made first. Not tested: going back to Build 220, and the new backup before an update with a Build 221 Agent on Linux. Four small defects found in RC1 (server list after pairing, backup option with older Agents, Alberta clock, TShock version) were fixed on 2026-12-18. Signed RC2 (run 50446997513, commit `84f04db9`) passed its checks and is not installed yet. The Agent did not change since RC1. |
 | Baseline | `origin/dev` at `8ec0a6b3` |
 | Development branch | `claude/anxhost-build-221-ollama` |
 | Direction | ANXHOST-NORTHSTAR; owner's brief and GPU correction of 2026-12-15 |
@@ -83,6 +83,9 @@ A completed download was tested with the stand-in only. Limits: `docs/KNOWN_LIMI
 | After the server updates: `npm run rc:validate` (`RC_FAIL_FAST=0`) | `37044471` | 458 of 461 |
 | Those three, fixed and rerun alone (only tests changed) | `b174123f` | 3 of 3 |
 | `npm run qa:release`, nothing reused | `b174123f` | 166 of 166, on the second run: the first stopped when `service-managed-ui-qa` timed out starting the app; it passed twice alone |
+| RC2 fixes: `npm run qa:release`, nothing reused | `05588f61` | 168 of 168 |
+| `npm run rc:validate` on Windows and on GitHub (only a test changed) | `84f04db9` | 461 of 461 |
+| Signed RC2 app, separate profiles: pairing, server updates, AI page | `84f04db9` | 5/5, 7/7, 11/11 |
 
 The failures: `website:download-resilience:smoke` expected 2.0 file names although the site serves 2.1, and
 `marketplace:certification:smoke` found no row for the `ollama` template.
