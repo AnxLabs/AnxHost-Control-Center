@@ -554,7 +554,7 @@ function getAgentHttpErrorMessage(status, code, payload) {
   if (userMessage) {
     return userMessage;
   }
-  return `Agent request failed with HTTP ${status}.`;
+  return `Agent request failed with HTTP ${status}${code ? ` (${code})` : ""}.`;
 }
 
 function getAgentPayloadErrorCode(payload) {

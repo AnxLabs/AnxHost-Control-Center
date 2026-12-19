@@ -13,6 +13,12 @@
 //      never as cancelled
 //   D5 the Download Manager's Cancel (marketplace:cancelDownload) refuses an
 //      update that can't be cancelled yet instead of showing "cancelled"
+//   D6 an Agent before Build 221 can only back up a whole server, up to
+//      512 MB: AnxHost makes the backup itself, and for a larger server the
+//      saves, then updates without the Agent's own backup
+//   D7 a Build 221 Agent, or one that doesn't say its build, does it itself
+//   D8 when AnxHost's backup fails, or the update is cancelled during it,
+//      SteamCMD is never started
 const assert = require("assert");
 const fs = require("fs");
 const os = require("os");
@@ -173,7 +179,48 @@ async function main() {
   await assert.rejects(run5);
   console.log("  ok D5 Download Manager Cancel is refused before it can work, and works once SteamCMD runs");
 
-  console.log("SteamCMD update cancel desktop smoke passed (5 cases).");
+  // D6-D8
+  const executed = [];
+  const backups = [];
+  let build = "2.0-build218";
+  let refuse = { full: "BACKUP_SOURCE_LIMIT_EXCEEDED" };
+  let duringBackup = async () => {};
+  agentClient.getHealth = async () => ({ identity: build ? { agentArtifactVersion: build } : {} });
+  agentClient.createBackup = async (request) => {
+    backups.push(request.type);
+    await duringBackup();
+    if (refuse[request.type]) throw Object.assign(new Error("refused"), { code: refuse[request.type] });
+    return { backup: { id: `backup-${request.type}`, name: request.name } };
+  };
+  agentClient.executeSteamCmdUpdate = async (_id, payload) => { executed.push(payload.backupBeforeUpdate); return { buildIdBefore: "41", buildIdAfter: "42", buildChanged: true }; };
+  const update = (instanceId, backupBeforeUpdate = true) => marketplaceInstallService.updateSteamCmdInstance({ nodeId: "application-host", instanceId, backupBeforeUpdate });
+  await update("old-agent-6");
+  assert.deepStrictEqual({ backups, executed }, { backups: ["full", "world"], executed: [false] });
+  await update("old-agent-6b", false);
+  assert.deepStrictEqual({ backups: backups.length, executed }, { backups: 2, executed: [false, false] }, "no backup when the owner turned it off");
+  console.log("  ok D6 older Agent: AnxHost backs up the saves of a large server, then updates it");
+
+  for (build of ["2.1-build221", "2.1-build230", null]) await update(`current-agent-7-${build}`);
+  assert.deepStrictEqual({ backups: backups.length, executed: executed.slice(2) }, { backups: 2, executed: [true, true, true] });
+  console.log("  ok D7 a Build 221 Agent makes the backup itself");
+
+  build = "2.0-build218";
+  refuse = { full: "BACKUP_SOURCE_LIMIT_EXCEEDED", world: "BACKUP_SOURCE_LIMIT_EXCEEDED" };
+  await assert.rejects(update("old-agent-8"), (error) => error.code === "SERVER_UPDATE_BACKUP_TOO_LARGE" && /nothing was updated/.test(error.message));
+  refuse = {};
+  duringBackup = async () => {
+    const job = await waitFor(() => jobFor("old-agent-8b"), "job record");
+    jobLifecycle.cancelJob(job.jobId || job.id, { reason: "smoke" }).catch(() => {});
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  };
+  cancels.length = 0;
+  await assert.rejects(update("old-agent-8b"));
+  assert.strictEqual(operationFor("old-agent-8b").status, "cancelled");
+  assert.strictEqual(cancels.length, 1, "the Agent's update session is cancelled");
+  assert.strictEqual(executed.length, 5, "SteamCMD is not started");
+  console.log("  ok D8 a failed backup or a cancel during it leaves the server untouched");
+
+  console.log("SteamCMD update cancel desktop smoke passed (8 cases).");
 }
 
 main().catch((error) => {

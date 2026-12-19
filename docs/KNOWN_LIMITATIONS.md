@@ -71,21 +71,15 @@ Server updates:
   stand-ins only: Vanilla, Velocity, Factorio, Hytale and CurseForge modpacks use the same code but were not updated for
   real. One real SteamCMD update on Linux: Palworld, through a Build 218 Agent, with a separate saves backup. The new
   backup before an update was not repeated with a real SteamCMD update.
-- With an Agent older than Build 221, a SteamCMD server over 512 MB cannot be updated with the backup option on. The
-  window still offers it, and the update stops with only "HTTP 422" before anything changes. Make a World only backup on
-  the Backups tab, then update with the option off, or update the Agent first. Update Stopped Servers always uses it.
-- A TShock server whose version was recorded by an older Agent can read "installed 1.0". That number is wrong; the
-  newest version beside it is right.
+- Before a SteamCMD update through an Agent older than Build 221, AnxHost itself makes the backup, because that Agent
+  can only back up a whole server up to 512 MB. Tested with a stand-in Agent only. Roll Back Update stays unavailable
+  there; the backup is on the Backups tab. Such an update can be cancelled only after the backup is finished.
 
-Found while accepting the installed RC1, also in earlier builds:
+Time on this PC:
 
-- Right after adding a computer with a pairing code, Home and My Servers show the servers of the computer used before
-  as if they were on the new one, and Refresh keeps them. Commands go to the new computer, which answers "not found".
-  Choose another computer and then the new one again. (`pairNodeFromSettings` skips the reset that `selectNode` does,
-  and `renderInstancesSnapshot` keeps entries of another computer.)
-- On Windows PCs set to Alberta time, AnxHost shows times one hour early, and daily restart times and Agent update
-  windows on that PC run one hour late. Electron 43.0.0 has time zone data from 2025 (2025c), from before Alberta
-  moved to UTC-6 all year. Other programs and the Windows clock are right.
+- Electron 43.0.0 has time zone data from 2025, from before Alberta moved to UTC-6 all year. When it doesn't know the
+  PC's Windows time zone, AnxHost uses the offset Windows reports at start. After a clock change in such a zone, or a
+  change of zone, restart AnxHost and its Helper. Times from before a clock change are shown with today's offset.
 
 ## Build 220
 

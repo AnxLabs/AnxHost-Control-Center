@@ -2516,7 +2516,8 @@ function getServerVersionCheckTarget(instance = {}) {
   }
   if (instance.templateId === "terraria-tshock" || /tshock/.test(family)) {
     const windows = isWindowsInstance(instance);
-    return { kind: "tshock", track: windows ? "tshock-windows" : "tshock-linux", windows, installedVersion: recorded(/^v?\d+\.\d+[\w.+-]{0,32}$/, instance.serverVersion, instance.version) };
+    // "1.0" is what older Agents read from TShock's files, never its version.
+    return { kind: "tshock", track: windows ? "tshock-windows" : "tshock-linux", windows, installedVersion: recorded(/^(?!v?1\.0$)v?\d+\.\d+[\w.+-]{0,32}$/, instance.serverVersion, instance.version) };
   }
   if (instance.templateId === "factorio") {
     return { kind: "factorio", track: "factorio", installedVersion: recorded(/^\d+\.\d+\.\d+$/, instance.serverVersion) };

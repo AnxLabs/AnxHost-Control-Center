@@ -198,7 +198,7 @@ function contractChecks() {
   assert(ui.includes('checkboxLabel: "Back up the server first so this update can be rolled back (uses disk space)",\n        checkboxChecked: true,'), "The manual update offers a backup, checked by default.");
   assert(ui.includes("backupBeforeUpdate: steamBackupBeforeUpdate"), "The choice reaches the update request.");
   assert(ipc.includes("backupBeforeUpdate: payload.backupBeforeUpdate === true"));
-  assert(install.includes("backupBeforeUpdate: payload.backupBeforeUpdate === true }, agentConfig)"));
+  assert(install.includes("let backupBeforeUpdate = payload.backupBeforeUpdate === true;") && install.includes("{ ...proof, backupBeforeUpdate }, agentConfig)"));
   assert(server.includes("31 * 60 * 1000") && server.includes("11 * 60 * 1000"), "The Agent gives SteamCMD updates time for a backup; other installers keep 11 minutes.");
   assert(ui.includes("restoreSelectedBackup({ id: rollback.id"), "Roll Back Update restores through the normal restore flow.");
   assert(read("index.html").includes("data-steam-rollback hidden disabled"));

@@ -1,3 +1,4 @@
+require("./src/shared/windowsTimeZone").applyWindowsTimeZone();
 const { app, BrowserWindow, Menu, Tray, ipcMain, screen, dialog } = require("electron");
 const { execFileSync } = require("child_process");
 const fs = require("fs");

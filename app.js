@@ -7594,6 +7594,11 @@ function applyCanonicalNodeStateSnapshot(snapshot = {}, context = null) {
   if (context && !isNodeRequestCurrent(context)) {
     return false;
   }
+  if ((nodesState.nodes || []).length && snapshot.selectedNodeId !== getSelectedNodeId()) {
+    // Another computer is selected now: refreshNodes does the whole switch.
+    if (!nodeSwitchInProgress) refreshNodes();
+    return false;
+  }
   nodesState = snapshot;
   nodeHealthSnapshotCache.clear();
   refreshNodeHealth({ notify: false });
@@ -13537,12 +13542,23 @@ function normalizeInstancesPayload(payload) {
 
   return {
     root: payload?.root || payload?.data?.root || null,
-    instances: filterStaleInstances(instances, "list-response"),
+    instances: filterStaleInstances(instances.map(dropMisreadVersion), "list-response"),
   };
 }
 
+// Agents before Build 221 read "1.0" from the files of TShock and of proxies
+// and saved it as their version. No such server has it, so it isn't shown.
+function dropMisreadVersion(instance) {
+  if (!/tshock|velocity|waterfall|bungeecord/i.test(`${instance?.templateId || ""} ${instance?.serverSoftware || ""}`)) return instance;
+  const clean = (record) => Object.fromEntries(Object.entries(record).map(([key, value]) => [key,
+    /version/i.test(key) && key !== "templateVersion" && typeof value === "string" && /^(?:\S+ )?v?1\.0$/.test(value.trim()) ? null : value]));
+  const cleaned = clean(instance);
+  if (cleaned.versionInfo && typeof cleaned.versionInfo === "object") cleaned.versionInfo = clean(cleaned.versionInfo);
+  return cleaned;
+}
+
 function normalizeInstanceResponse(payload) {
-  return payload?.instance && typeof payload.instance === "object" ? payload.instance : payload;
+  return dropMisreadVersion(payload?.instance && typeof payload.instance === "object" ? payload.instance : payload);
 }
 
 function normalizeMetricsResponse(payload) {
@@ -42830,14 +42846,27 @@ async function refreshNodes(options = {}) {
     renderNodes();
     return;
   }
-  const requestContext = getNodeRequestContext("nodes-refresh");
+  let requestContext = getNodeRequestContext("nodes-refresh");
+  let selectionMoved = false;
   try {
     const nextNodesState = options.forceHealthRefresh || typeof desktopApiState.api.nodes.restore !== "function"
       ? await desktopApiState.api.nodes.list()
       : await desktopApiState.api.nodes.restore();
     if (!isNodeRequestCurrent(requestContext)) return;
-    nodesState = nextNodesState;
-    if (previousSelectedNodeId !== "application-host" && nodesState.selectedNodeId !== previousSelectedNodeId) {
+    const hadNodes = (nodesState.nodes || []).length > 0;
+    // While selectNode is saving a choice, this reply may still name the old one.
+    nodesState = nodeSwitchInProgress ? { ...nextNodesState, selectedNodeId: previousSelectedNodeId } : nextNodesState;
+    // The selection can also move without selectNode: pairing selects the new
+    // computer, and removing one selects another. Everything on screen still
+    // belongs to the computer being left, so it is dropped and read again.
+    selectionMoved = hadNodes && nodesState.selectedNodeId !== previousSelectedNodeId;
+    if (selectionMoved) {
+      selectedNodeContextVersion += 1;
+      requestContext = getNodeRequestContext("nodes-refresh");
+      resetNodeScopedRendererState(`Switching to ${getSelectedNode()?.displayName || nodesState.selectedNodeId}...`);
+    }
+    const previousIsGone = !(nodesState.nodes || []).some((node) => node.id === previousSelectedNodeId);
+    if (previousIsGone && previousSelectedNodeId !== "application-host" && nodesState.selectedNodeId !== previousSelectedNodeId) {
       const selected = (nodesState.nodes || []).find((node) => node.id === nodesState.selectedNodeId);
       showToast(`Selected node was unavailable. Switched to ${selected?.displayName || "the available default node"}.`, "warning");
     }
@@ -42862,6 +42891,10 @@ async function refreshNodes(options = {}) {
   refreshNodeConnectivityStatus().then(() => {
     if (isNodeRequestCurrent(requestContext)) renderNodes();
   }).catch(() => {});
+  if (selectionMoved) {
+    syncNodeSelectorControls();
+    await reloadActiveNodeData();
+  }
 }
 
 function startNodeRefreshPolling() {
@@ -46127,10 +46160,12 @@ async function pairNodeFromSettings(options = {}) {
     nodePairingLastSubmittedCode = "";
     renderAgentPairingSetup(null, { clearCode: true });
     setNodeModalVisible(false);
+    const nodeBeforePairing = getSelectedNodeId();
     await refreshNodes();
-    if (result?.selectedNodeId) {
-      nodesState.selectedNodeId = result.selectedNodeId;
-      syncNodeSelectorControls();
+    if (result?.selectedNodeId && result.selectedNodeId !== getSelectedNodeId()) {
+      await selectNode(result.selectedNodeId);
+    } else if (result?.selectedNodeId === nodeBeforePairing) {
+      // Paired again: same computer, new credential.
       await reloadActiveNodeData(getNodeRequestContext("node-pairing"));
     }
     showToast(`${result?.node?.displayName || "Agent"} paired successfully.`, "success");

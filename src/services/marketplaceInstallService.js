@@ -25,6 +25,7 @@ const longOperations = require("../shared/longOperationService");
 // than adding a second concurrency primitive.
 const { runWithConcurrency } = require("./fleetService");
 const serverUpdates = require("./serverUpdateService");
+const { compareAgentArtifactVersions } = require("../shared/agentBuildIdentity");
 const {
   MARKETPLACE_JOB_TYPES,
   mintMarketplaceJob,
@@ -3952,6 +3953,14 @@ async function updateSteamCmdInstance(payload = {}) {
   return job.result;
 }
 
+// Before Build 221 an Agent could only back up the whole server before a
+// SteamCMD update, so any server over 512 MB was refused. For those Agents
+// AnxHost makes the backup itself, as it does for every other kind of server.
+async function agentBacksUpWholeServerOnly(agentConfig) {
+  const health = await agentClient.getHealth(agentConfig).catch(() => null);
+  return compareAgentArtifactVersions(health?.identity?.agentArtifactVersion, "2.1-build221") === -1;
+}
+
 // The real SteamCMD update executor, wrapped by updateSteamCmdInstance above.
 async function executeUpdateSteamCmdInstance(payload = {}, context = {}) {
   const instanceId = String(payload.instanceId || "").trim();
@@ -4012,6 +4021,16 @@ async function executeUpdateSteamCmdInstance(payload = {}, context = {}) {
     // offered only once the Agent says it honours that (cancelBeforeStart)
     // or SteamCMD is running, and a cancel that arrives sooner by another
     // path (a durable-job cancel) is held and sent the moment it can work.
+    let backupBeforeUpdate = payload.backupBeforeUpdate === true;
+    if (backupBeforeUpdate && await agentBacksUpWholeServerOnly(agentConfig)) {
+      emitProgress({ nodeId: targetNodeId, instanceId, operationId, stage: "backup", message: "Backing up the server before the update...", percent: 1, canCancel: false });
+      await serverUpdates.createPreUpdateBackup({ id: instanceId }, null, agentConfig);
+      backupBeforeUpdate = false;
+      if (controller.signal.aborted) {
+        await agentClient.cancelInstallationSession(instanceId, proof, agentConfig).catch(() => {});
+        throw new MarketplaceInstallError("Server update cancelled.", "STEAMCMD_UPDATE_CANCELLED");
+      }
+    }
     let agentCancelsBeforeStart = false;
     let steamCmdRunning = false;
     let cancelHeld = false;
@@ -4024,7 +4043,7 @@ async function executeUpdateSteamCmdInstance(payload = {}, context = {}) {
     const waitingNote = " Cancel is available once SteamCMD starts: this computer's Agent can't stop an update before that. Updating the Agent removes this wait.";
     emitProgress({ nodeId: targetNodeId, instanceId, operationId, stage: "connecting", message: "Connecting to Steam...", percent: 1, canCancel: false });
     let executionFinished = false;
-    const execution = agentClient.executeSteamCmdUpdate(instanceId, { ...proof, backupBeforeUpdate: payload.backupBeforeUpdate === true }, agentConfig)
+    const execution = agentClient.executeSteamCmdUpdate(instanceId, { ...proof, backupBeforeUpdate }, agentConfig)
       .finally(() => { executionFinished = true; });
     // Handled here so a failure during a poll wait isn't an unhandled
     // rejection; "await execution" below still receives it.

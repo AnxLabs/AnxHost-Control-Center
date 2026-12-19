@@ -32,6 +32,8 @@ function targetChecks() {
   const line = (record) => getServerVersionCheckTarget({ serverSoftware: "NeoForge", ...record }).line;
   assert.deepStrictEqual([line({ buildNumber: "21.1.77", minecraftVersion: "1.21.1" }), line({ buildNumber: "26.1.2.130", minecraftVersion: "1.26.1" }), line({ minecraftVersion: "1.21" }), line({ minecraftVersion: "26.3" })], ["21.1.", "26.1.2.", "21.0.", "26.3.0."], "NeoForge stays on its Minecraft version.");
   assert.strictEqual(getServerVersionCheckTarget({ serverSoftware: "Vanilla", minecraftVersion: "26w12a" }), null, "A snapshot is never moved to a release.");
+  const tshock = (serverVersion) => getServerVersionCheckTarget({ templateId: "terraria-tshock", serverVersion, version: "Terraria 1.0" }).installedVersion;
+  assert.deepStrictEqual([tshock("1.0"), tshock("v6.2.1"), tshock("5.2.0")], [null, "v6.2.1", "5.2.0"], "The \"1.0\" older Agents recorded for TShock is not its version.");
   assert.strictEqual(getServerVersionCheckTarget(instances.steam), null, "SteamCMD servers use the Steam check instead.");
   assert.strictEqual(getServerVersionCheckTarget({ serverSoftware: "Paper", minecraftVersion: "1.21.4", paperBuild: "220; rm" }).installedVersion, null, "Malformed recorded versions are ignored.");
   assert.strictEqual(getServerVersionCheckTarget({ serverSoftware: "Paper", minecraftVersion: "../x", paperBuild: "220" }), null);
@@ -112,6 +114,11 @@ function rendererChecks() {
   };
   const context = {};
   vm.createContext(context);
+  const shown = vm.runInNewContext(`${extract("dropMisreadVersion")}\ndropMisreadVersion`);
+  const old = shown({ id: "t", templateId: "terraria-tshock", version: "Terraria 1.0", serverVersion: "1.0", templateVersion: "1.0", versionInfo: { displayVersion: "1.0", game: "terraria" } });
+  assert.deepStrictEqual([old.version, old.serverVersion, old.templateVersion, old.versionInfo.displayVersion, old.versionInfo.game], [null, null, "1.0", null, "terraria"], "The card doesn't show it either.");
+  assert.strictEqual(shown({ templateId: "terraria-tshock", serverVersion: "v6.2.1" }).serverVersion, "v6.2.1");
+  assert.strictEqual(shown({ templateId: "other", serverVersion: "1.0" }).serverVersion, "1.0", "A real 1.0 of something else stays.");
   vm.runInContext(`${extract("isSteamCmdUpdateInstance")}\n${extract("isServerVersionCheckable")}\nthis.checkable = isServerVersionCheckable;`, context);
   for (const [name, expected] of [["paper", true], ["vanilla", true], ["fivem", true], ["hytale", true], ["forge", true], ["other", false], ["steam", false]]) {
     assert.strictEqual(context.checkable(instances[name]), expected, `Renderer asks for ${name}: ${expected}`);
