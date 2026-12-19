@@ -19,6 +19,8 @@
 //   D7 a Build 221 Agent, or one that doesn't say its build, does it itself
 //   D8 when AnxHost's backup fails, or the update is cancelled during it,
 //      SteamCMD is never started
+//   D9 an older Agent that can't find a large server's saves: the update stops,
+//      unless AnxHost sees that the game has none yet
 const assert = require("assert");
 const fs = require("fs");
 const os = require("os");
@@ -194,8 +196,10 @@ async function main() {
   };
   agentClient.executeSteamCmdUpdate = async (_id, payload) => { executed.push(payload.backupBeforeUpdate); return { buildIdBefore: "41", buildIdAfter: "42", buildChanged: true }; };
   const update = (instanceId, backupBeforeUpdate = true) => marketplaceInstallService.updateSteamCmdInstance({ nodeId: "application-host", instanceId, backupBeforeUpdate });
-  await update("old-agent-6");
+  const updated6 = await update("old-agent-6");
   assert.deepStrictEqual({ backups, executed }, { backups: ["full", "world"], executed: [false] });
+  const result6 = updated6.result || updated6;
+  assert.deepStrictEqual([result6.preUpdateBackup?.id, result6.preUpdateBackup?.scope], ["backup-world", "saves"], "the owner is told about the backup");
   await update("old-agent-6b", false);
   assert.deepStrictEqual({ backups: backups.length, executed }, { backups: 2, executed: [false, false] }, "no backup when the owner turned it off");
   console.log("  ok D6 older Agent: AnxHost backs up the saves of a large server, then updates it");
@@ -220,7 +224,33 @@ async function main() {
   assert.strictEqual(executed.length, 5, "SteamCMD is not started");
   console.log("  ok D8 a failed backup or a cancel during it leaves the server untouched");
 
-  console.log("SteamCMD update cancel desktop smoke passed (8 cases).");
+  duringBackup = async () => {};
+  refuse = { full: "BACKUP_SOURCE_LIMIT_EXCEEDED", world: "WORLD_PATH_NOT_FOUND" };
+  let instance = {};
+  let existing = [];
+  agentClient.getInstanceStatus = async (id) => ({ instance: { id, ...instance } });
+  agentClient.listInstanceFiles = async () => ({ entries: [] });
+  agentClient.instanceFileExists = async (_id, file) => ({ exists: existing.includes(file) });
+  const rust = { steamAppId: 258550, steamInstallDir: "server" };
+  const stops = [
+    ["Rust with a world", rust, ["server/server"]],
+    ["Rust with only plugins", rust, ["server/oxide"]],
+    ["a Steam game AnxHost has no folders for", { steamAppId: 999999, displayName: "Some game" }, []],
+  ];
+  for (const [index, [name, record, files]] of stops.entries()) {
+    [instance, existing] = [record, files];
+    await assert.rejects(update(`old-agent-9-${index}`), (error) => error.code === "SERVER_UPDATE_BACKUP_FAILED" && /nothing was updated/.test(error.message) && /[Uu]pdate the Agent/.test(error.message), name);
+  }
+  agentClient.instanceFileExists = async () => { throw Object.assign(new Error("offline"), { code: "AGENT_UNAVAILABLE" }); };
+  [instance, existing] = [rust, []];
+  await assert.rejects(update("old-agent-9-offline"), "folders that could not be read are not called empty");
+  assert.strictEqual(executed.length, 5, "SteamCMD is not started");
+  agentClient.instanceFileExists = async () => ({ exists: false });
+  await update("old-agent-9-new");
+  assert.strictEqual(executed.length, 6, "a game that was never played has nothing to back up");
+  console.log("  ok D9 saves the older Agent can't find are never passed over");
+
+  console.log("SteamCMD update cancel desktop smoke passed (9 cases).");
 }
 
 main().catch((error) => {

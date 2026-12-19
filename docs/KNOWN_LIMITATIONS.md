@@ -69,11 +69,13 @@ Server updates:
 - Tested with real downloads on Windows: Paper, Purpur, Fabric, Forge, NeoForge, Waterfall and BungeeCord (updated and
   started), one Modrinth modpack (updated and started), and the TShock and FiveM files (not started). Tested with
   stand-ins only: Vanilla, Velocity, Factorio, Hytale and CurseForge modpacks use the same code but were not updated for
-  real. One real SteamCMD update on Linux: Palworld, through a Build 218 Agent, with a separate saves backup. The new
-  backup before an update was not repeated with a real SteamCMD update.
+  real. One real SteamCMD update on Linux: Palworld, through a Build 218 Agent, with a separate saves backup.
 - Before a SteamCMD update through an Agent older than Build 221, AnxHost itself makes the backup, because that Agent
-  can only back up a whole server up to 512 MB. Tested with a stand-in Agent only. Roll Back Update stays unavailable
-  there; the backup is on the Backups tab. Such an update can be cancelled only after the backup is finished.
+  can only back up a whole server up to 512 MB. Tested with Palworld on a real Build 218 Agent. Roll Back Update stays
+  unavailable there; the backup is on the Backups page. Such an update can be cancelled only after the backup is
+  finished. An older Agent knows the save folders of few Steam games (not Rust, for example): a large server of another
+  game is then not updated until the Agent is updated or the backup option is turned off.
+- After pairing, a computer can show as Offline for up to about half a minute, until the next connection check.
 
 Time on this PC:
 

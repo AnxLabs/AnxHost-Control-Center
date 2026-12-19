@@ -4022,9 +4022,10 @@ async function executeUpdateSteamCmdInstance(payload = {}, context = {}) {
     // or SteamCMD is running, and a cancel that arrives sooner by another
     // path (a durable-job cancel) is held and sent the moment it can work.
     let backupBeforeUpdate = payload.backupBeforeUpdate === true;
+    let appBackup = null;
     if (backupBeforeUpdate && await agentBacksUpWholeServerOnly(agentConfig)) {
       emitProgress({ nodeId: targetNodeId, instanceId, operationId, stage: "backup", message: "Backing up the server before the update...", percent: 1, canCancel: false });
-      await serverUpdates.createPreUpdateBackup({ id: instanceId }, null, agentConfig);
+      appBackup = await serverUpdates.createPreUpdateBackup({ id: instanceId }, null, agentConfig);
       backupBeforeUpdate = false;
       if (controller.signal.aborted) {
         await agentClient.cancelInstallationSession(instanceId, proof, agentConfig).catch(() => {});
@@ -4079,7 +4080,8 @@ async function executeUpdateSteamCmdInstance(payload = {}, context = {}) {
         });
       }
     }
-    const result = await execution;
+    const executed = await execution;
+    const result = appBackup ? { ...executed, preUpdateBackup: { ...appBackup, restoreFromBackupsPage: true } } : executed;
     const finishedMessage = result.buildChanged === false
       ? "Server is already up to date."
       : "Server files updated successfully.";

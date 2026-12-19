@@ -11,6 +11,7 @@
 const crypto = require("crypto");
 const agentClient = require("./agentClient");
 const { serverUpdateTools: tools } = require("./marketplaceService");
+const { getWorldScopeCandidates } = require("../shared/instances/instanceServiceCore");
 
 const WORK = ".anxhost-update";
 const JOURNAL = `${WORK}/journal.json`;
@@ -213,15 +214,32 @@ async function createPreUpdateBackup(instance, fromVersion, agentConfig) {
     } catch (error) {
       failure = error;
     }
-    if (errorCode(failure) === "WORLD_PATH_NOT_FOUND" && !(await hasWorldFolder(instance.id, agentConfig))) return null;
+    if (errorCode(failure) === "WORLD_PATH_NOT_FOUND" && !(await mayHaveSaves(instance.id, agentConfig))) return null;
   }
   const reasons = {
     BACKUP_SOURCE_LIMIT_EXCEEDED: ["SERVER_UPDATE_BACKUP_TOO_LARGE", "This server's saves are too large for a backup (512 MB), so nothing was updated. Copy them yourself, then update again with the backup option off."],
     BACKUP_DISK_SPACE_INSUFFICIENT: ["SERVER_UPDATE_BACKUP_DISK_FULL", "There isn't enough free disk space for the backup, so nothing was updated. Free some space, or update again with the backup option off."],
-    WORLD_PATH_NOT_FOUND: ["SERVER_UPDATE_BACKUP_FAILED", "AnxHost could not tell which folder holds this server's world, so it could not back it up and nothing was updated. Copy the world yourself, then update again with the backup option off."],
+    WORLD_PATH_NOT_FOUND: ["SERVER_UPDATE_BACKUP_FAILED", "This computer's Agent could not find this server's saves to back them up, so nothing was updated. Update the Agent if a newer one is available, or copy the saves yourself and update again with the backup option off."],
   };
   const [code, message] = reasons[errorCode(failure)] || ["SERVER_UPDATE_BACKUP_FAILED", `The backup before the update failed (${errorCode(failure) || "unknown reason"}), so nothing was updated.`];
   throw createUpdateError(message, code, { causeCode: errorCode(failure) || null });
+}
+
+// An Agent knows the save folders of fewer games the older it is, so "not found"
+// only means "nothing to back up" when AnxHost knows this game's folders and
+// sees that none exist. An unknown game, or folders that can't be read, may
+// hold saves.
+async function mayHaveSaves(instanceId, agentConfig) {
+  try {
+    const folders = getWorldScopeCandidates(await readInstance(instanceId, agentConfig));
+    if (!folders.length) return true;
+    for (const folder of folders) {
+      if ((await agentClient.instanceFileExists(instanceId, folder, agentConfig))?.exists !== false) return true;
+    }
+    return await hasWorldFolder(instanceId, agentConfig);
+  } catch {
+    return true;
+  }
 }
 
 async function hasWorldFolder(instanceId, agentConfig) {

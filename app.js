@@ -26701,6 +26701,9 @@ async function runInstanceAction(actionName, options = {}) {
       const steamServer = isSteamCmdUpdateInstance(selectedInstance);
       if (steamServer) refreshSteamUpdateCheck(findInstance(targetInstanceId), { force: true });
       const backupLabel = !updateResult.preUpdateBackup?.id ? ""
+        // An older Agent doesn't remember the backup for Roll Back Update.
+        : updateResult.preUpdateBackup.restoreFromBackupsPage
+          ? `\n\nBackup: ${updateResult.preUpdateBackup.name}${updateResult.preUpdateBackup.scope === "saves" ? " (saves and settings)" : ""}. You can restore it on the Backups page.`
         : updateResult.preUpdateBackup.scope === "saves"
           ? `\n\nBackup: ${updateResult.preUpdateBackup.name}. The server is too large for a full backup, so it has the saves and settings.`
           : `\n\nRollback point: ${updateResult.preUpdateBackup.name}. Use Roll Back Update if this build misbehaves.`;
