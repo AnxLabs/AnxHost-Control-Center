@@ -5,18 +5,18 @@ window.ANXOS_DOWNLOAD_CONFIG = {
   siteUrl: "https://anxhost.anxlabs.net",
   logoPath: "/assets/anxhost-logo.png",
   latestVersion: "2.1",
-  build: "220",
-  buildNumber: "220",
+  build: "221",
+  buildNumber: "221",
   channel: "Private Alpha",
-  releaseLabel: "Version 2.1 Build 220 Private Alpha",
-  releaseDate: "December 13, 2026",
-  releaseTag: "v2.1-build220",
+  releaseLabel: "Version 2.1 Build 221 Private Alpha",
+  releaseDate: "December 21, 2026",
+  releaseTag: "v2.1-build221",
   releaseRepository: {
     owner: "AnxLabs",
     repo: "AnxOS-Control-Center-Releases",
   },
   repositoryUrl: "https://github.com/AnxLabs/AnxOS-Control-Center-Releases",
-  releaseUrl: "https://github.com/AnxLabs/AnxOS-Control-Center-Releases/releases/tag/v2.1-build220",
+  releaseUrl: "https://github.com/AnxLabs/AnxOS-Control-Center-Releases/releases/tag/v2.1-build221",
   githubReleasesApiUrl: "https://api.github.com/repos/AnxLabs/AnxOS-Control-Center-Releases/releases?per_page=20",
   stableDownloadEndpoints: {
     windows: "/api/download/latest/windows",
@@ -26,23 +26,48 @@ window.ANXOS_DOWNLOAD_CONFIG = {
   },
   releaseAssets: [
       {
-          fileName: "AnxOS-Control-Center-Setup-2.1-build220.exe",
-          url: "https://github.com/AnxLabs/AnxOS-Control-Center-Releases/releases/download/v2.1-build220/AnxOS-Control-Center-Setup-2.1-build220.exe"
+          fileName: "AnxOS-Control-Center-Setup-2.1-build221.exe",
+          url: "https://github.com/AnxLabs/AnxOS-Control-Center-Releases/releases/download/v2.1-build221/AnxOS-Control-Center-Setup-2.1-build221.exe"
       },
       {
-          fileName: "AnxOS-Control-Center-2.1-build220-portable.exe",
-          url: "https://github.com/AnxLabs/AnxOS-Control-Center-Releases/releases/download/v2.1-build220/AnxOS-Control-Center-2.1-build220-portable.exe"
+          fileName: "AnxOS-Control-Center-2.1-build221-portable.exe",
+          url: "https://github.com/AnxLabs/AnxOS-Control-Center-Releases/releases/download/v2.1-build221/AnxOS-Control-Center-2.1-build221-portable.exe"
       },
       {
-          fileName: "AnxOS-Control-Center-2.1-build220.AppImage",
-          url: "https://github.com/AnxLabs/AnxOS-Control-Center-Releases/releases/download/v2.1-build220/AnxOS-Control-Center-2.1-build220.AppImage"
+          fileName: "AnxOS-Control-Center-2.1-build221.AppImage",
+          url: "https://github.com/AnxLabs/AnxOS-Control-Center-Releases/releases/download/v2.1-build221/AnxOS-Control-Center-2.1-build221.AppImage"
       },
       {
-          fileName: "AnxOS-Control-Center-2.1-build220.deb",
-          url: "https://github.com/AnxLabs/AnxOS-Control-Center-Releases/releases/download/v2.1-build220/AnxOS-Control-Center-2.1-build220.deb"
+          fileName: "AnxOS-Control-Center-2.1-build221.deb",
+          url: "https://github.com/AnxLabs/AnxOS-Control-Center-Releases/releases/download/v2.1-build221/AnxOS-Control-Center-2.1-build221.deb"
       }
   ],
   releaseNotes: [
+      {
+          "version": "2.1",
+          "build": 221,
+          "channel": "Private Alpha",
+          "tag": "v2.1-build221",
+          "date": "December 21, 2026",
+          "datetime": "2026-12-21",
+          "title": "AnxHost Control Center v2.1 — Build 221",
+          "summary": "Build 221 brings AI models to your own computers and updates for every game server. AnxHost finds the Ollama you already have, manages its models, and shows whether they really run on your graphics card. Your servers, computers, settings, backups, SSH profiles and paired phones carry over when you update.",
+          "changes": [
+              "**AI page.** See Ollama on this PC and on your connected computers. Download, unload and delete models, see what is in memory, and see whether each loaded model runs on the GPU or the CPU. AnxHost shows what Ollama reports and never guesses from the name of your card.",
+              "**Test a model.** One click asks a model for a short answer and shows where it ran and how fast. If a model is already in memory, AnxHost asks you first.",
+              "**Ollama in Add Server**, for computers with Docker. On Linux you can give it an NVIDIA or AMD graphics card. It can be reached only from the computer it runs on.",
+              "**Use in Assistant.** Choose an installed model for the AnxHost assistant without typing its name.",
+              "**Update Server Files for every game server.** Until now only Steam games could be updated. Now Minecraft (Paper, Purpur, Fabric, Forge, NeoForge, Vanilla), modpacks, Velocity, Waterfall, BungeeCord, FiveM, Terraria, Factorio and Hytale can be too. AnxHost checks the download, replaces only the server's own program, and puts the old files back if anything fails. Your worlds, settings, plugins and the mods you added stay.",
+              "**Roll Back Update** for these servers as well.",
+              "**Check All** on the Computers page lists every game server, not only Steam ones.",
+              "**Minecraft servers stay on their Minecraft version** when you update them, so plugins and mods keep working. Only Vanilla moves to the newest release, and AnxHost tells you about the world first.",
+              "**Help under the Create Server fields** is easier to read.",
+              "**Docker servers no longer ask for a storage folder.** The field was shown but never used.",
+              "**Updates with a backup failed for large servers**, such as Rust or Palworld, because a full backup is limited to 512 MB. AnxHost now backs up the saves and settings instead, and says so.",
+              "**Steam updates no longer reset** your settings files for Counter-Strike 2, 7 Days to Die and Garry's Mod."
+          ],
+          "url": "https://github.com/AnxLabs/AnxOS-Control-Center-Releases/releases/tag/v2.1-build221"
+      },
       {
           "version": "2.1",
           "build": 220,
