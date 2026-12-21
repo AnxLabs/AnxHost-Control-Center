@@ -169,7 +169,11 @@ function isThisPcAgentUrl(url) {
 function isExplicitLocalAgentNode(node = {}) {
   const url = node.baseUrl || node.agentUrl || node.url;
   if (isLocalAgentUrl(url) && !isThisPcAgentUrl(url)) return false;
-  return node.localAgent === true || node.ownerMachine === true || node.profile?.localAgent === true;
+  if (node.localAgent === true || node.ownerMachine === true) return true;
+  // A profile is only a hint for older records without the flags: a remote node
+  // can carry a stale "this PC" profile from the old tunnel mix-up.
+  if (node.localAgent === false && node.ownerMachine !== true) return false;
+  return node.profile?.localAgent === true;
 }
 function getAgentNodeModeLabel(node = {}) { return isExplicitLocalAgentNode(node) ? "Registered Local Agent Node" : "Registered Remote Agent Node"; }
 

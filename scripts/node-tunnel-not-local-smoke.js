@@ -17,7 +17,7 @@ const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "anx-node-tunnel-not-local
 process.env.ANXHUB_CONFIG_DIR = tempDir;
 for (const key of ["AGENT_URL", "AGENT_TOKEN", "BACKEND_MODE"]) delete process.env[key];
 
-const { APPLICATION_HOST_NODE_ID, getNodesPath, getSelectedNodeId, listNodes, selectNode } = require("../src/services/nodeService");
+const { APPLICATION_HOST_NODE_ID, getNodesPath, getSelectedNodeId, isExplicitLocalAgentNode, listNodes, selectNode } = require("../src/services/nodeService");
 
 const write = (name, value) => fs.writeFileSync(path.join(tempDir, name), `${JSON.stringify(value, null, 2)}\n`);
 
@@ -58,10 +58,17 @@ const write = (name, value) => fs.writeFileSync(path.join(tempDir, name), `${JSO
     await selectNode(APPLICATION_HOST_NODE_ID);
     assert.strictEqual(getSelectedNodeId(), APPLICATION_HOST_NODE_ID);
     console.log("PASS T3 switching between the tunneled node and this PC sticks both ways");
+
+    // T4: a leftover "this PC" profile from an older build must not turn a remote
+    // node local once it moves off the tunnel to a Tailscale address.
+    const moved = { id: "tunneled-vps", kind: "agent", localAgent: false, ownerMachine: false, baseUrl: "http://100.101.37.100:47132", agentUrl: "http://100.101.37.100:47132", profile: { localAgent: true } };
+    assert.strictEqual(isExplicitLocalAgentNode(moved), false, "a stale profile does not override an explicit remote node");
+    assert.strictEqual(isExplicitLocalAgentNode({ ...moved, localAgent: undefined, ownerMachine: undefined }), true, "a profile alone still marks an older local record");
+    console.log("PASS T4 a stale local profile does not make a moved node local");
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
-  console.log("node tunnel not local smoke passed (3 checks).");
+  console.log("node tunnel not local smoke passed (4 checks).");
 })().catch((error) => {
   console.error(error && error.stack ? error.stack : error);
   process.exitCode = 1;
