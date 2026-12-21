@@ -930,6 +930,7 @@ async function discoverLocalAgentNode(state) {
         ...existingLocal,
         id: existingLocal?.id && existingLocal.id !== nodeIdForDevice(existingLocal?.agentIdentity?.deviceId) ? existingLocal.id : nodeIdForDevice(identity.deviceId),
         displayName: existingLocal?.displayName || LOCAL_AGENT_DISPLAY_NAME,
+        baseUrl: agentUrl,
         agentUrl,
         agentToken: effective.agentToken || existingLocal?.agentToken || "",
         agentIdentity: identity,
@@ -1904,6 +1905,8 @@ async function saveNode(payload = {}) {
     ...payload,
     id: nodeId,
     displayName,
+    // normalizeAgentNode reads baseUrl first, so the edited address must replace the stored one.
+    baseUrl: agentUrl,
     agentUrl,
     agentToken: agentToken || existing?.agentToken,
     agentIdentity: {
@@ -2079,6 +2082,7 @@ async function pairNodeFromCode(payload = {}) {
     ...existing,
     id: pairedNodeId,
     displayName,
+    baseUrl: agentUrl,
     agentUrl,
     agentToken: permanentToken,
     enabled: true,
@@ -2150,6 +2154,7 @@ async function testNodeConnectionPayload(payload = {}) {
     node: publicNode(normalizeAgentNode({
       ...existing,
       displayName,
+      baseUrl: agentUrl,
       agentUrl,
       agentToken,
       agentIdentity: {

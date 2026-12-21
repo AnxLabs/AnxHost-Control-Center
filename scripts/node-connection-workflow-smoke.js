@@ -117,6 +117,16 @@ function createAgent({ token, apiVersion = "1", deviceId = "workflow-node" }) {
   assert.deepStrictEqual(editedNode.tags, ["edited"]);
   assert.strictEqual(getNodeToken(node.id), "secret-token", "blank edit token must preserve previous protected token");
 
+  // Changing only the address (an SSH tunnel replaced by a Tailscale address) must
+  // be saved: the stored address used to win over the edited one.
+  const movedUrl = `http://localhost:${port}`;
+  const moved = await saveNode({ id: node.id, displayName: "Workflow Node Renamed", agentUrl: movedUrl, agentToken: "" });
+  assert.strictEqual(moved.node.id, node.id, "moving a node must keep its id");
+  assert.strictEqual(moved.node.agentUrl, movedUrl, "an edited address must be saved");
+  assert.strictEqual(moved.node.baseUrl, movedUrl, "the stored address must follow the edited one");
+  assert.strictEqual(getNodeToken(node.id), "secret-token", "moving a node must keep its login");
+  await saveNode({ id: node.id, displayName: "Workflow Node Renamed", agentUrl, agentToken: "" });
+
   await assert.rejects(
     () => testNodeConnectionPayload({ displayName: "Bad URL", agentUrl: "not a url", agentToken: "x" }),
     /valid Agent URL/,
