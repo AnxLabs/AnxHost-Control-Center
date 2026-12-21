@@ -87,7 +87,11 @@ async function main() {
       b: { HostName: "Bungo", DNSName: "bungo.tail6fda7f.ts.net.", TailscaleIPs: ["100.81.46.18"], Online: false },
     },
   };
-  assert.deepStrictEqual(tailscale.suggestFromStatus(anxlab(), tailnet), [{ url: TS, label: "Tailscale", online: true, peerName: "Anxlab" }]);
+  // The Agent answers only for its own addresses and short hostname, and refuses
+  // a full MagicDNS name with 421, so the suggestion is the Tailscale IP.
+  assert.deepStrictEqual(tailscale.suggestFromStatus(anxlab(), tailnet), [{ url: "http://100.89.98.89:47131", label: "Tailscale", online: true, peerName: "Anxlab" }]);
+  const nameOnly = { BackendState: "Running", Peer: { a: { HostName: "Anxlab", DNSName: "anxlab.tail6fda7f.ts.net.", TailscaleIPs: [], Online: true } } };
+  assert.deepStrictEqual(tailscale.suggestFromStatus(anxlab(), nameOnly).map((entry) => entry.url), [TS], "the name is used only when there is no Tailscale IP");
   assert.deepStrictEqual(tailscale.suggestFromStatus(anxlab({ hostname: "", agentIdentity: { hostname: "" }, displayName: "Other" }), tailnet), []);
   assert.deepStrictEqual(tailscale.suggestFromStatus(anxlab(), { ...tailnet, BackendState: "Stopped" }), [], "no suggestions while Tailscale is stopped");
   console.log("PASS R5 Tailscale routes are suggested for nodes found on the tailnet");

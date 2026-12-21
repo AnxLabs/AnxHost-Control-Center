@@ -64,7 +64,9 @@ function suggestFromStatus(node, status = {}) {
     const dnsName = String(peer?.DNSName || "").replace(/\.$/, "");
     const shortDns = dnsName.split(".")[0].toLowerCase();
     if (!names.has(host) && !names.has(shortDns)) continue;
-    const address = dnsName || (peer.TailscaleIPs || []).find((ip) => /^100\./.test(ip));
+    // The IP first: the Agent answers only for its own addresses and short
+    // hostname, and refuses a full MagicDNS name (421 Misdirected Request).
+    const address = (peer.TailscaleIPs || []).find((ip) => /^100\./.test(ip)) || dnsName;
     if (!address) continue;
     suggestions.push({ url: `http://${address}:${port}`, label: "Tailscale", online: peer.Online === true, peerName: peer.HostName || shortDns });
   }
