@@ -60,8 +60,11 @@ Agent, stand-in Ollama), and the node checks of the three fixes. A completed rea
 
 A first `rc:validate` run is not counted: with the processor at 100%, Windows stopped starting its test processes.
 
-**Next gate:** the owner approves the push to `dev` and the signed RC1 (Desktop Release, started by hand, no publishing).
-Pushing the tag `v2.1-build222` publishes a prerelease, so it comes after acceptance.
+**Signed RC1, 2026-12-22:** run 51020500284 on `16f1b8c4` (`dev`), publish skipped. `rc:validate` on Linux 462 of 462. Setup, portable
+and 624 program files validly signed; checksums match the update manifests; packaged code equal to the commit. The signed app in separate
+profiles: AI page 17/17, computer switch 5/5, server updates 7/7, node routes 2/2. Not installed.
+
+**Next gate:** the owner confirms installing RC1 over Build 221. Pushing the tag `v2.1-build222` publishes a prerelease, so it comes after acceptance.
 
 ---
 
