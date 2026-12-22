@@ -195,6 +195,11 @@ const desktopApi = {
     testModel: (payload = {}) => ipcRenderer.invoke("ollama:testModel", payload),
     unloadModel: (payload = {}) => ipcRenderer.invoke("ollama:unloadModel", payload),
     deleteModel: (payload = {}) => ipcRenderer.invoke("ollama:deleteModel", payload),
+    // Build 222: suggested models and the ones saved on this PC.
+    getCatalog: () => ipcRenderer.invoke("ollama:getCatalog"),
+    getMemory: (payload = {}) => ipcRenderer.invoke("ollama:getMemory", payload),
+    saveModel: (payload = {}) => ipcRenderer.invoke("ollama:saveModel", payload),
+    removeSavedModel: (payload = {}) => ipcRenderer.invoke("ollama:removeSavedModel", payload),
   },
   // Build 219 Blueprints (src/ipc/blueprintsIpc.js). Import and export open
   // the file dialogs in the main process; no path crosses this bridge.

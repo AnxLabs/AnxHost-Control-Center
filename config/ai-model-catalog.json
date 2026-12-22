@@ -1,0 +1,209 @@
+{
+  "checkedAt": "2026-12-22",
+  "source": "https://ollama.com/library",
+  "models": [
+    {
+      "name": "gemma4:12b",
+      "uses": [
+        "chat",
+        "vision"
+      ],
+      "summary": "Google's all-rounder. Also understands pictures.",
+      "sizeBytes": 8021618941,
+      "license": "Apache 2.0",
+      "minOllama": "0.30.9"
+    },
+    {
+      "name": "qwen3.5:9b",
+      "uses": [
+        "chat",
+        "vision"
+      ],
+      "summary": "Strong everyday model that can also read pictures.",
+      "sizeBytes": 6550825550,
+      "license": "Apache 2.0",
+      "minOllama": "0.30.0"
+    },
+    {
+      "name": "gpt-oss:20b",
+      "uses": [
+        "chat",
+        "coding"
+      ],
+      "summary": "OpenAI's open model. Good at reasoning and using tools.",
+      "sizeBytes": 13793441566,
+      "license": "Apache 2.0",
+      "minOllama": "0.30.0"
+    },
+    {
+      "name": "deepseek-r1:8b",
+      "uses": [
+        "chat"
+      ],
+      "summary": "Thinks step by step before it answers. Slower, better at hard questions.",
+      "sizeBytes": 5225376047,
+      "license": "MIT"
+    },
+    {
+      "name": "llama3.1:8b",
+      "uses": [
+        "chat"
+      ],
+      "summary": "Meta's popular general model, supported by most programs.",
+      "sizeBytes": 4920753328,
+      "license": "Llama 3.1 Community"
+    },
+    {
+      "name": "mistral-nemo:12b",
+      "uses": [
+        "chat"
+      ],
+      "summary": "General model that handles long texts.",
+      "sizeBytes": 7071713227,
+      "license": "Apache 2.0"
+    },
+    {
+      "name": "phi4:14b",
+      "uses": [
+        "chat"
+      ],
+      "summary": "Microsoft's model for reasoning and maths.",
+      "sizeBytes": 9053116391,
+      "license": "MIT"
+    },
+    {
+      "name": "gemma4:26b",
+      "uses": [
+        "chat",
+        "vision"
+      ],
+      "summary": "Larger Gemma for graphics cards with 24 GB.",
+      "sizeBytes": 18731025629,
+      "license": "Apache 2.0",
+      "minOllama": "0.30.9"
+    },
+    {
+      "name": "qwen3.8:27b",
+      "uses": [
+        "chat",
+        "coding",
+        "vision"
+      ],
+      "summary": "Newest Qwen of its size, for coding and longer work. Best with 24 GB.",
+      "sizeBytes": 17741872154,
+      "license": "Apache 2.0",
+      "minOllama": "0.32.12"
+    },
+    {
+      "name": "qwen2.5-coder:7b",
+      "uses": [
+        "coding"
+      ],
+      "summary": "Writes, explains and fixes code on most graphics cards.",
+      "sizeBytes": 4683087561,
+      "license": "Apache 2.0"
+    },
+    {
+      "name": "qwen2.5-coder:14b",
+      "uses": [
+        "coding"
+      ],
+      "summary": "Better code than the 7B, for cards with 12 GB or more.",
+      "sizeBytes": 8988124298,
+      "license": "Apache 2.0"
+    },
+    {
+      "name": "mimo-v2.6:9b",
+      "uses": [
+        "coding"
+      ],
+      "summary": "Xiaomi's small model for code and agents.",
+      "sizeBytes": 6550811033,
+      "license": "MIT",
+      "minOllama": "0.40.15"
+    },
+    {
+      "name": "qwen3-coder:30b",
+      "uses": [
+        "coding"
+      ],
+      "summary": "Works through larger coding jobs with tools. Best with 24 GB.",
+      "sizeBytes": 18556700761,
+      "license": "Apache 2.0"
+    },
+    {
+      "name": "qwen2.5-coder:1.5b",
+      "uses": [
+        "coding",
+        "small"
+      ],
+      "summary": "Quick code completion on almost any computer.",
+      "sizeBytes": 986062089,
+      "license": "Apache 2.0"
+    },
+    {
+      "name": "qwen3-vl:8b",
+      "uses": [
+        "vision"
+      ],
+      "summary": "Describes pictures and reads text in them.",
+      "sizeBytes": 6190971699,
+      "license": "Apache 2.0",
+      "minOllama": "0.30.0"
+    },
+    {
+      "name": "qwen3-vl:4b",
+      "uses": [
+        "vision",
+        "small"
+      ],
+      "summary": "Reads pictures on smaller graphics cards.",
+      "sizeBytes": 3336619180,
+      "license": "Apache 2.0",
+      "minOllama": "0.30.0"
+    },
+    {
+      "name": "qwen3.5:4b",
+      "uses": [
+        "chat",
+        "vision",
+        "small"
+      ],
+      "summary": "Good balance of speed and quality for 6 GB cards.",
+      "sizeBytes": 3324173934,
+      "license": "Apache 2.0",
+      "minOllama": "0.30.0"
+    },
+    {
+      "name": "llama3.2:3b",
+      "uses": [
+        "chat",
+        "small"
+      ],
+      "summary": "Fast answers with little memory.",
+      "sizeBytes": 2019393189,
+      "license": "Llama 3.2 Community"
+    },
+    {
+      "name": "phi4-mini:3.8b",
+      "uses": [
+        "chat",
+        "small"
+      ],
+      "summary": "Microsoft's small model for reasoning in many languages.",
+      "sizeBytes": 2491876774,
+      "license": "MIT"
+    },
+    {
+      "name": "qwen3.5:0.8b",
+      "uses": [
+        "chat",
+        "small"
+      ],
+      "summary": "Tiny. Runs without a graphics card.",
+      "sizeBytes": 1322069277,
+      "license": "Apache 2.0",
+      "minOllama": "0.30.0"
+    }
+  ]
+}

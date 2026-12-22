@@ -1,7 +1,8 @@
 "use strict";
 
 const { ipcMain } = require("electron");
-const { runOllamaOperation } = require("../services/serviceRouter");
+const modelCatalog = require("../services/aiModelCatalogService");
+const { getSystemMemoryBytes, runOllamaOperation } = require("../services/serviceRouter");
 const { audit, requirePermission } = require("../services/securityService");
 const { createIpcError } = require("../shared/ipcError");
 
@@ -10,7 +11,7 @@ const { createIpcError } = require("../shared/ipcError");
 // and is audited. Expected refusals (Ollama stopped, unknown model, an Agent
 // that is too old or offline) come back as { ok: false, error }.
 
-const EXPECTED = /^OLLAMA_|^AGENT_|^NODE_|^UNAUTHORIZED$|^AUTHENTICATION_FAILED$|^TIMEOUT$|^NETWORK_ERROR$|^ECONNREFUSED$/;
+const EXPECTED = /^OLLAMA_|^AI_MODEL|^AGENT_|^NODE_|^UNAUTHORIZED$|^AUTHENTICATION_FAILED$|^TIMEOUT$|^NETWORK_ERROR$|^ECONNREFUSED$/;
 
 function text(value, max) {
   return typeof value === "string" ? value.slice(0, max) : "";
@@ -36,6 +37,7 @@ function requestFrom(payload) {
     model: text(input.model, 250),
     confirm: text(input.confirm, 250),
     pullId: text(input.pullId, 64),
+    note: text(input.note, 1000),
     allowInterrupt: input.allowInterrupt === true,
   };
 }
@@ -62,6 +64,19 @@ function registerOllamaIpc() {
   write("ollama:testModel", "ollama.model.test", (request) => runOllamaOperation("testModel", request));
   write("ollama:unloadModel", "ollama.model.unload", (request) => runOllamaOperation("unloadModel", request));
   write("ollama:deleteModel", "ollama.model.delete", (request) => runOllamaOperation("deleteModel", request));
+  // Build 222: the suggestions and the saved models, and the memory of the
+  // chosen computer, which the page needs to estimate whether a model fits.
+  ipcMain.handle("ollama:getCatalog", () => invoke(() => {
+    requirePermission("docker:read", "ollama");
+    return modelCatalog.getCatalog();
+  }));
+  ipcMain.handle("ollama:getMemory", (_, payload) => invoke(async () => {
+    const { nodeId } = requestFrom(payload);
+    requirePermission("docker:read", nodeId || "ollama");
+    return { systemMemoryBytes: await getSystemMemoryBytes({ nodeId: nodeId || undefined }) };
+  }));
+  write("ollama:saveModel", "ollama.catalog.save", (request) => modelCatalog.saveModel(request));
+  write("ollama:removeSavedModel", "ollama.catalog.remove", (request) => modelCatalog.removeModel(request));
 }
 
 module.exports = { registerOllamaIpc };

@@ -119,6 +119,25 @@
   overflow-wrap: anywhere;
 }
 
+/* Suggested and saved models (Build 222). */
+:root[data-shell="ahx"] .ai-model {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ahx-space-1);
+  min-width: 180px;
+  font-weight: var(--ahx-weight-regular);
+}
+
+:root[data-shell="ahx"] .ai-model .ai-muted {
+  white-space: normal;
+}
+
+:root[data-shell="ahx"] .ai-filters .inline-action[aria-pressed="true"] {
+  border-color: var(--ahx-accent);
+  background: var(--ahx-accent-soft);
+  color: var(--ahx-accent-text);
+}
+
 @media (max-width: 860px) {
   :root[data-shell="ahx"] .ai-table td:not(:first-child, :nth-child(3)) {
     white-space: normal;

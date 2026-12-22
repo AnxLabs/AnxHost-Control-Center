@@ -17,6 +17,13 @@
 //   A9 nothing old is shown once Ollama is gone
 //   A10 Test asks before it can disturb a loaded model, then shows the result
 //   A11 without Ollama, a normal installation is offered before Docker
+//   Build 222:
+//   A12 suggested models with an estimate for this computer; what is installed
+//   A13 a model that needs a newer Ollama can't be downloaded
+//   A14 Download in the list downloads exactly that model
+//   A15 saved models: add, change the note, read again from disk, remove
+//   A16 the list for a computer behind an Agent
+//   A17 a model that is too big asks before it is downloaded
 //
 // Usage: node scripts/ai-page-ui-qa.js [--screenshots=<folder>]
 
@@ -74,6 +81,12 @@ async function run() {
   // An empty folder: an Ollama really installed on this computer is not seen.
   const localAppData = fs.mkdtempSync(path.join(os.tmpdir(), "anx-221-ai-local-"));
   process.env.LOCALAPPDATA = localAppData;
+  // What Ollama writes when it starts, for a 16 GB card (Windows path).
+  fs.mkdirSync(path.join(localAppData, "Ollama"), { recursive: true });
+  fs.writeFileSync(path.join(localAppData, "Ollama", "server.log"), [
+    `level=INFO source=routes.go:2512 msg="Listening on ${ollama.host} (version 0.40.8)"`,
+    'level=INFO source=types.go:32 msg="inference compute" id=0 library=ROCm name=ROCm0 description="QA Radeon" type=discrete total="15.9 GiB" available="15.8 GiB"',
+  ].join("\n"));
   const { launchRealApp, waitFor } = require("./test-helpers/anxhost-real-app");
   const real = await launchRealApp({ prefix: "anx-221-ai-" });
   const { page, rendererErrors } = real;
@@ -172,6 +185,126 @@ async function run() {
       await page.evaluate(() => applyShellTheme("dark"));
     }
 
+    // Build 222: the list. The estimates need Ollama's start log, which only
+    // Windows keeps where this test can write one.
+    const windows = process.platform === "win32";
+    const catalogRows = () => page.$$eval(`${ai} [data-testid="ai-catalog"] tbody tr`, (rows) => Object.fromEntries(rows.map((row) => [row.querySelector("strong").textContent, {
+      size: row.children[1].textContent,
+      fit: row.children[2].textContent,
+      note: row.querySelector(".ai-muted")?.textContent || "",
+      action: row.children[3].textContent,
+      disabled: row.querySelector('[data-ai-action="catalog-pull"]')?.disabled ?? null,
+    }])));
+    const checked = () => waitFor(page, (scope) => !/Checking/.test(document.querySelector(`${scope} [data-testid="ai-catalog"]`)?.innerText || "Checking"), ai, "the estimates");
+    const show = async (filter) => {
+      await page.locator(`${ai} [data-ai-action="filter-${filter}"]`).click();
+      await waitFor(page, ([scope, key]) => document.querySelector(`${scope} [data-ai-action="filter-${key}"]`)?.getAttribute("aria-pressed") === "true", [ai, filter], `the ${filter} list`);
+      return catalogRows();
+    };
+    await waitFor(page, (scope) => document.querySelector(`${scope} [data-testid="ai-catalog"] tbody tr`), ai, "the suggested models");
+    await checked();
+    const chat = await catalogRows();
+    const small = await show("small");
+    const focusKept = await page.evaluate(() => document.activeElement?.dataset?.aiAction);
+    check("A12", chat["gemma4:12b"]?.size === "7.5 GB" && (!windows || (chat["gemma4:12b"].fit === "Fits the GPU" && chat["gemma4:26b"].fit === "Partly on CPU, slower"))
+      && !chat["qwen2.5-coder:7b"] && small["llama3.2:3b"]?.action === "Installed" && small["phi4-mini:3.8b"]?.action === "Download" && focusKept === "filter-small",
+    `gemma4:12b ${JSON.stringify(chat["gemma4:12b"])}, gemma4:26b ${chat["gemma4:26b"]?.fit}, llama3.2:3b ${small["llama3.2:3b"]?.action}, focus ${focusKept}`);
+    await page.locator(`${ai} [data-testid="ai-catalog"]`).scrollIntoViewIfNeeded();
+    await shot("ai-catalog");
+    const coding = await show("coding");
+    check("A13", coding["mimo-v2.6:9b"]?.fit === "Needs Ollama 0.40.15" && coding["mimo-v2.6:9b"].disabled === true && coding["qwen2.5-coder:7b"]?.disabled === false, `mimo-v2.6:9b: ${JSON.stringify(coding["mimo-v2.6:9b"])}`);
+
+    const pullsBefore = ollama.changes.filter((entry) => entry.startsWith("POST /api/pull")).length;
+    await page.locator(`${ai} button[aria-label="Download qwen2.5-coder:7b"]`).click();
+    await waitFor(page, (scope) => document.querySelector(`${scope} [data-testid="ai-pull"]`), ai, "the download from the list");
+    const pullingRow = (await catalogRows())["qwen2.5-coder:7b"];
+    const sent = ollama.changes.filter((entry) => entry.startsWith("POST /api/pull")).slice(pullsBefore);
+    await page.locator(`${ai} [data-ai-action="cancel"]`).click();
+    await waitFor(page, (scope) => !document.querySelector(`${scope} [data-testid="ai-pull"]`), ai, "the cancelled list download to leave");
+    check("A14", sent.join() === "POST /api/pull qwen2.5-coder:7b" && pullingRow.action === "Downloading…" && pullingRow.disabled === true, `${sent.join()}; the row said ${pullingRow.action}`);
+
+    await show("saved");
+    const save = async (name, note) => {
+      await page.locator(`${ai} [data-ai-focus="name:native"]`).fill(name);
+      await page.locator(`${ai} [data-ai-focus="note:native"]`).fill(note);
+      await page.locator(`${ai} [data-ai-action="saved-save"]`).click();
+    };
+    const savedRow = (name, note) => waitFor(page, ([scope, model, text]) => [...document.querySelectorAll(`${scope} [data-testid="ai-catalog"] tbody tr`)].some((row) => row.querySelector("strong").textContent === model && (row.querySelector(".ai-muted")?.textContent || "") === text), [ai, name, note], `${name} saved`);
+    const longName = "hf.co/a-long-owner-name/with-a-long-repository-name-GGUF:Q4_K_M";
+    await save(longName, "Stories <b>only</b>");
+    await savedRow(longName, "Stories <b>only</b>");
+    await page.locator(`${ai} button[aria-label="Edit the note of ${longName}"]`).click();
+    const editFocus = await page.evaluate(() => [document.activeElement?.dataset?.aiFocus, document.activeElement?.value]);
+    await page.locator(`${ai} [data-ai-focus="note:native"]`).fill("For stories");
+    await page.locator(`${ai} [data-ai-focus="note:native"]`).press("Enter");
+    await savedRow(longName, "For stories");
+    await save("gemma4:12b", "");
+    await page.waitForTimeout(500);
+    const refused = Object.keys(await catalogRows());
+    // Choosing a computer reads the saved file again.
+    await choose("qa");
+    await serverReady("the other computer");
+    await choose("application-host");
+    await serverReady("this PC after reading the list again");
+    await savedRow(longName, "For stories");
+    const restarted = await catalogRows();
+    const toList = () => page.locator(`${ai} [data-testid="ai-save-form"]`).scrollIntoViewIfNeeded();
+    await toList();
+    await shot("ai-saved");
+    if (shots) {
+      await page.evaluate(() => applyShellTheme("light"));
+      await page.waitForTimeout(300);
+      await shot("ai-saved-light");
+      await page.evaluate(() => applyShellTheme("dark"));
+    }
+    const savedClipped = {};
+    for (const [width, height] of [[1280, 800], [700, 640]]) {
+      await real.setViewport(width, height);
+      savedClipped[width] = await page.evaluate((scope) => [...document.querySelectorAll(`${scope} [data-testid="ai-catalog"] button, ${scope} [data-testid="ai-catalog"] input`)].filter((node) => {
+        const rect = node.getBoundingClientRect();
+        const box = (node.closest(".ahx-table-wrap") || node.closest(".ai-server")).getBoundingClientRect();
+        return rect.left < box.left - 1 || rect.right > box.right + 1 || (node.tagName === "BUTTON" && rect.height > 44);
+      }).map((node) => node.getAttribute("aria-label") || node.textContent), ai);
+    }
+    await toList();
+    await shot("ai-saved-700");
+    await real.setViewport(1280, 800);
+    await page.locator(`${ai} button[aria-label="Remove ${longName} from your list"]`).click();
+    await waitFor(page, (scope) => /Nothing saved yet/.test(document.querySelector(`${scope} [data-testid="ai-catalog"]`).innerText), ai, "the empty saved list");
+    check("A15", editFocus.join() === "note:native,Stories <b>only</b>" && refused.join() === longName && restarted[longName]?.note === "For stories" && restarted[longName].size === "Unknown" && restarted[longName].fit === "Unknown" && Object.values(savedClipped).every((list) => !list.length),
+      `read again: ${JSON.stringify(restarted)}; clipped ${JSON.stringify(savedClipped)}`);
+
+    await choose("qa");
+    await serverReady("the Agent's Ollama for the list");
+    await waitFor(page, (scope) => document.querySelector(`${scope} [data-ai-action="filter-chat"]`), ai, "the list through the Agent");
+    await show("chat");
+    await checked();
+    const remoteChat = await catalogRows();
+    check("A16", remoteChat["gemma4:12b"]?.action === "Download" && (!windows || remoteChat["gemma4:26b"].fit === "Partly on CPU, slower"), `gemma4:26b on QA Computer: ${remoteChat["gemma4:26b"]?.fit}`);
+
+    // 4 GB of memory next to the 16 GB card.
+    await real.app.evaluate(() => { process.getBuiltinModule("os").totalmem = () => 4 * 1024 ** 3; });
+    await choose("application-host");
+    await serverReady("this PC with little memory");
+    await waitFor(page, (scope) => document.querySelector(`${scope} [data-testid="ai-catalog"] tbody tr`), ai, "the list with little memory");
+    await checked();
+    if (windows) {
+      const pulled = () => ollama.changes.filter((entry) => entry === "POST /api/pull gemma4:26b").length;
+      const tooBig = (await catalogRows())["gemma4:26b"].fit;
+      await page.locator(`${ai} button[aria-label="Download gemma4:26b"]`).click();
+      await confirmButton("Cancel").click();
+      await page.waitForTimeout(300);
+      const afterCancel = pulled();
+      await page.locator(`${ai} button[aria-label="Download gemma4:26b"]`).click();
+      await confirmButton("Download anyway").click();
+      await waitFor(page, (scope) => document.querySelector(`${scope} [data-testid="ai-pull"]`), ai, "the agreed download");
+      const afterAgree = pulled();
+      await page.locator(`${ai} [data-ai-action="cancel"]`).click();
+      await waitFor(page, (scope) => !document.querySelector(`${scope} [data-testid="ai-pull"]`), ai, "the agreed download to leave");
+      check("A17", tooBig === "Too big" && afterCancel === 0 && afterAgree === 1, `${tooBig}: Cancel sent ${afterCancel}, Download anyway sent ${afterAgree}`);
+    } else check("A17", true, "skipped: no Ollama start log to write on this system");
+    await show("all");
+
     const broken = {};
     const clipped = {};
     for (const [width, height] of [[1280, 800], [1000, 700], [700, 640]]) {
@@ -237,7 +370,7 @@ async function run() {
   }
   const failed = results.filter((ok) => !ok).length;
   console.log(`ai-page-ui-qa: ${results.length - failed}/${results.length} passed`);
-  if (failed || results.length !== 11) process.exitCode = 1;
+  if (failed || results.length !== 17) process.exitCode = 1;
 }
 
 run().catch((error) => {

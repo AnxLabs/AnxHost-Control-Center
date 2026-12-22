@@ -50,6 +50,22 @@
    "destination": "AI"
   },
   {
+   "id": "CAP-AI-IPC-ollama-getcatalog",
+   "kind": "ipc",
+   "area": "page:ai",
+   "hook": "api.ollama.getCatalog",
+   "wave": "221",
+   "destination": "AI"
+  },
+  {
+   "id": "CAP-AI-IPC-ollama-getmemory",
+   "kind": "ipc",
+   "area": "page:ai",
+   "hook": "api.ollama.getMemory",
+   "wave": "221",
+   "destination": "AI"
+  },
+  {
    "id": "CAP-AI-IPC-ollama-getstatus",
    "kind": "ipc",
    "area": "page:ai",
@@ -62,6 +78,22 @@
    "kind": "ipc",
    "area": "page:ai",
    "hook": "api.ollama.pullModel",
+   "wave": "221",
+   "destination": "AI"
+  },
+  {
+   "id": "CAP-AI-IPC-ollama-removesavedmodel",
+   "kind": "ipc",
+   "area": "page:ai",
+   "hook": "api.ollama.removeSavedModel",
+   "wave": "221",
+   "destination": "AI"
+  },
+  {
+   "id": "CAP-AI-IPC-ollama-savemodel",
+   "kind": "ipc",
+   "area": "page:ai",
+   "hook": "api.ollama.saveModel",
    "wave": "221",
    "destination": "AI"
   },

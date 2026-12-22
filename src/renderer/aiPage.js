@@ -1,5 +1,5 @@
 // Build 221 AI page: the Ollama servers on one computer, their models, and
-// whether they run on the GPU. Loaded after app.js and reuses its helpers
+// whether they run on the GPU. Build 222 adds suggested and saved models. Loaded after app.js and reuses its helpers
 // (showToast, confirmDestructiveAction, nodesState, showPage, formatBytes).
 // Everything shown comes from the main process, which re-checks every
 // permission, server and model name; this page only presents it.
@@ -26,7 +26,13 @@
     drafts: new Map(),
     busy: new Set(),
     tests: new Map(),
+    // Build 222: the list is the same for every computer; the memory is the
+    // chosen computer's: { nodeId, bytes }.
+    catalog: null,
+    memory: null,
+    filter: "chat",
   };
+  const fit = window.AnxAiModelFit;
 
   function el(tag, className, text) {
     const node = document.createElement(tag);
@@ -94,6 +100,8 @@
     if (!quiet) {
       state.loading = true;
       render();
+      loadCatalog();
+      loadMemory(nodeId);
     }
     let status = null;
     let failure = null;
@@ -112,6 +120,25 @@
     if (quiet && state.drawn === signature()) updateProgress();
     else render();
     schedulePoll();
+  }
+
+  // Without the list the rest of the page still works.
+  async function loadCatalog() {
+    try {
+      state.catalog = unwrap(await api().getCatalog(), "The model list could not be read.");
+    } catch (error) {
+      state.catalog = { models: [], saved: [], error: error?.message || "The model list could not be read." };
+    }
+    if (state.drawn !== signature()) render();
+  }
+
+  // Apart from the list, so a computer that answers slowly only delays its
+  // own estimates and nothing on the page moves.
+  async function loadMemory(nodeId) {
+    const result = await Promise.resolve(api()?.getMemory({ nodeId })).catch(() => null);
+    if (nodeId !== state.nodeId) return;
+    state.memory = { nodeId, bytes: result?.ok ? result.systemMemoryBytes : null };
+    updateFits();
   }
 
   function activePulls() {
@@ -155,6 +182,44 @@
       unwrap(await api().pullModel({ nodeId, serverId: server.id, model }), "The download could not be started.");
       state.drafts.delete(draftKey(server));
     }, "The download could not be started.");
+  }
+
+  // From the list. One that is too big can still be wanted, so it asks.
+  async function pullListed(server, model, assessment) {
+    if (assessment === "too-big") {
+      const agreed = await createSecurityConfirmation({
+        eyebrow: "Download a model",
+        title: `Download ${model.name} anyway?`,
+        message: `It looks too big for the memory of ${computerName(state.nodeId)}, so it may not load.`,
+        confirmLabel: "Download anyway",
+      });
+      if (!agreed) return;
+    }
+    await pullModel(server, model.name);
+  }
+
+  function saveModel(server) {
+    const [nameKey, noteKey] = [`${draftKey(server)}|name`, `${draftKey(server)}|note`];
+    const model = (state.drafts.get(nameKey) || "").trim();
+    if (!model) {
+      toast("Enter a model name such as llama3.2:3b.", "error");
+      return undefined;
+    }
+    return act("saved", async () => {
+      const result = unwrap(await api().saveModel({ model, note: state.drafts.get(noteKey) || "" }), "The model could not be saved.");
+      if (state.catalog) state.catalog.saved = result.saved;
+      state.drafts.delete(nameKey);
+      state.drafts.delete(noteKey);
+      toast(result.added ? `${model} is in your list.` : `${model} was updated.`, "success");
+    }, "The model could not be saved.");
+  }
+
+  function removeSaved(model) {
+    return act("saved", async () => {
+      const result = unwrap(await api().removeSavedModel({ model: model.name }), "The model could not be removed from your list.");
+      if (state.catalog) state.catalog.saved = result.saved;
+      toast(`${model.name} is no longer in your list. If it was downloaded, it is still there.`, "success");
+    }, "The model could not be removed from your list.");
   }
 
   async function deleteModel(server, model) {
@@ -239,7 +304,7 @@
       servers: state.status.servers,
       pulls: (state.status.pulls || []).map((pull) => [pull.id, pull.state, pull.error]),
     };
-    return JSON.stringify([state.nodeId, state.loading, state.error, status, [...state.busy], [...state.tests]]);
+    return JSON.stringify([state.nodeId, state.loading, state.error, status, [...state.busy], [...state.tests], state.catalog, state.filter]);
   }
 
   function message(kind, title, text, ...actions) {
@@ -264,16 +329,16 @@
   function render() {
     // Keep the field being typed in across a redraw.
     const focused = content.contains(document.activeElement) ? document.activeElement : null;
-    const focusKey = focused?.dataset?.aiModelInput;
-    const caret = focusKey ? focused.selectionStart : null;
+    const focusKey = focused?.dataset?.aiFocus;
+    const caret = focusKey ? focused.selectionStart ?? null : null;
     state.drawn = signature();
     refreshButton.disabled = state.loading;
     content.replaceChildren(...view());
     updateProgress();
     if (focusKey) {
-      const input = [...content.querySelectorAll("[data-ai-model-input]")].find((node) => node.dataset.aiModelInput === focusKey);
-      input?.focus();
-      input?.setSelectionRange?.(caret, caret);
+      const field = [...content.querySelectorAll("[data-ai-focus]")].find((node) => node.dataset.aiFocus === focusKey);
+      field?.focus();
+      if (caret !== null) field?.setSelectionRange?.(caret, caret);
     }
   }
 
@@ -340,7 +405,7 @@
     if (server.sharedOnNetwork) {
       card.append(banner("warning", "Ollama listens on this computer's network address. It has no sign-in, so any device that can reach that address can use it and change its models."));
     }
-    card.append(drawCompute(server), drawLoaded(server), drawModels(server), drawDownload(server));
+    card.append(drawCompute(server), drawLoaded(server), drawModels(server), drawCatalog(server), drawDownload(server));
     return card;
   }
 
@@ -459,9 +524,153 @@
     return node;
   }
 
-  function table(headings, rows) {
+  // --- Suggested and saved models (Build 222) -----------------------------------
+
+  const FILTERS = [["chat", "Chat"], ["coding", "Coding"], ["vision", "Pictures"], ["small", "Small and fast"], ["all", "All"], ["saved", "Saved by you"]];
+  const FITS = {
+    gpu: ["Fits the GPU", "running"],
+    partial: ["Partly on CPU, slower", "degraded"],
+    cpu: ["CPU only, slow", "degraded"],
+    "too-big": ["Too big", "error"],
+    unknown: ["Unknown", "offline"],
+    checking: ["Checking…", "offline"],
+  };
+
+  function pill(text, status) {
+    const node = el("span", "ahx-status", text);
+    node.dataset.status = status;
+    return node;
+  }
+
+  function drawCatalog(server) {
+    const node = section("Find a model");
+    node.dataset.testid = "ai-catalog";
+    const { catalog } = state;
+    if (!catalog) {
+      node.append(el("p", "ai-muted", "Reading the list…"));
+      return node;
+    }
+    if (catalog.error) {
+      node.append(banner("warning", `${catalog.error} You can still download a model by its name below.`));
+      return node;
+    }
+    const filters = el("div", "ai-actions ai-filters");
+    filters.setAttribute("role", "group");
+    filters.setAttribute("aria-label", "Kind of model");
+    FILTERS.forEach(([key, label]) => {
+      const choice = button(label, () => {
+        state.filter = key;
+        render();
+      }, { action: `filter-${key}` });
+      choice.setAttribute("aria-pressed", String(state.filter === key));
+      choice.dataset.aiFocus = `filter:${server.id}:${key}`;
+      filters.append(choice);
+    });
+    node.append(filters);
+
+    const mine = state.filter === "saved";
+    if (mine && catalog.savedError) {
+      node.append(banner("danger", catalog.savedError));
+      return node;
+    }
+    const models = mine ? catalog.saved : catalog.models.filter((model) => state.filter === "all" || model.uses.includes(state.filter));
+    if (models.length) {
+      node.append(table(["Model", "Size", "On this computer", ""], models.map((model) => catalogRow(server, model, mine)), "ai-catalog-table"));
+      node.append(el("p", "ai-muted", "This is an estimate from the size and the memory of this computer. After the download, Test shows where a model really runs."));
+    } else {
+      node.append(el("p", "ai-muted", "Nothing saved yet. Save models you want to remember, from ollama.com or Hugging Face."));
+    }
+    if (mine) node.append(drawSaveForm(server));
+    return node;
+  }
+
+  // What the page can say now. While the memory is still being read, a model
+  // that does not fit the GPU is being checked, not unknown.
+  function assess(server, sizeBytes) {
+    const known = state.memory?.nodeId === state.nodeId;
+    const result = fit.assessFit({ sizeBytes, compute: server.compute, systemMemoryBytes: known ? state.memory.bytes : null });
+    return result === "unknown" && !known && sizeBytes && server.compute ? "checking" : result;
+  }
+
+  function updateFits() {
+    for (const node of content.querySelectorAll("[data-ai-fit]")) {
+      const server = (state.status?.servers || []).find((entry) => entry.id === node.dataset.aiFit);
+      if (server) node.replaceWith(fitPill(server, Number(node.dataset.aiSize) || null));
+    }
+  }
+
+  function fitPill(server, sizeBytes) {
+    const node = pill(...FITS[assess(server, sizeBytes)]);
+    node.dataset.aiFit = server.id;
+    node.dataset.aiSize = sizeBytes || "";
+    return node;
+  }
+
+  function catalogRow(server, model, mine) {
+    const installed = server.models.find((entry) => fit.sameModel(entry.name, model.name));
+    const pulling = activePulls().some((pull) => pull.serverId === server.id && fit.sameModel(pull.model, model.name));
+    // A saved model has no size until Ollama has it.
+    const sizeBytes = model.sizeBytes || installed?.sizeBytes || null;
+    const newEnough = fit.isNewEnough(server.version, model.minOllama);
+
+    const about = el("div", "ai-model");
+    about.append(el("strong", "", model.name));
+    const text = mine ? model.note : `${model.summary} License: ${model.license}.`;
+    if (text) about.append(el("span", "ai-muted", text));
+
+    const actions = [];
+    if (installed) actions.push(el("span", "ahx-badge", "Installed"));
+    else {
+      actions.push(button(pulling ? "Downloading…" : "Download", () => pullListed(server, model, assess(server, sizeBytes)), {
+        action: "catalog-pull",
+        name: `Download ${model.name}`,
+        disabled: pulling || !newEnough || state.busy.has(`pull:${server.id}`),
+      }));
+    }
+    if (mine) {
+      const disabled = state.busy.has("saved");
+      actions.push(button("Edit note", () => {
+        state.drafts.set(`${draftKey(server)}|name`, model.name);
+        state.drafts.set(`${draftKey(server)}|note`, model.note);
+        render();
+        [...content.querySelectorAll("[data-ai-focus]")].find((entry) => entry.dataset.aiFocus === `note:${server.id}`)?.focus();
+      }, { action: "saved-edit", name: `Edit the note of ${model.name}`, disabled }));
+      actions.push(button("Remove", () => removeSaved(model), { action: "saved-remove", name: `Remove ${model.name} from your list`, disabled }));
+    }
+    return [about, sizeBytes ? bytes(sizeBytes) : "Unknown", newEnough ? fitPill(server, sizeBytes) : pill(`Needs Ollama ${model.minOllama}`, "degraded"), actions];
+  }
+
+  function drawSaveForm(server) {
+    const form = el("form", "ai-download");
+    form.dataset.testid = "ai-save-form";
+    const field = (key, label, placeholder, maxLength) => {
+      const wrap = el("label", "ssh-field");
+      const input = el("input");
+      const draft = `${draftKey(server)}|${key}`;
+      input.type = "text";
+      input.placeholder = placeholder;
+      input.maxLength = maxLength;
+      input.autocomplete = "off";
+      input.spellcheck = false;
+      input.dataset.aiFocus = `${key}:${server.id}`;
+      input.value = state.drafts.get(draft) || "";
+      input.addEventListener("input", () => state.drafts.set(draft, input.value));
+      wrap.append(el("span", "", label), input);
+      return wrap;
+    };
+    const submit = button("Save to your list", () => {}, { action: "saved-save", disabled: state.busy.has("saved") });
+    submit.type = "submit";
+    form.append(field("name", "Model name", "hf.co/owner/model", 250), field("note", "Note (optional)", "What you use it for", 200), submit);
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      saveModel(server);
+    });
+    return form;
+  }
+
+  function table(headings, rows, className = "") {
     const wrap = el("div", "ahx-table-wrap");
-    const node = el("table", "ahx-table ai-table");
+    const node = el("table", `ahx-table ai-table${className ? ` ${className}` : ""}`);
     const head = el("tr");
     headings.forEach((heading) => {
       const cell = el("th", "", heading || "Actions");
@@ -477,7 +686,8 @@
           const actions = el("div", "ai-actions ai-actions--end");
           actions.append(...value);
           cell.append(actions);
-        } else cell.textContent = value;
+        } else if (value instanceof Node) cell.append(value);
+        else cell.textContent = value;
         line.append(cell);
       });
       body.append(line);
@@ -490,7 +700,7 @@
   }
 
   function drawDownload(server) {
-    const node = section("Download a model");
+    const node = section("Download by name");
     node.dataset.testid = "ai-download";
     const form = el("form", "ai-download");
     const field = el("label", "ssh-field");
@@ -501,6 +711,7 @@
     input.autocomplete = "off";
     input.spellcheck = false;
     input.dataset.aiModelInput = server.id;
+    input.dataset.aiFocus = `model:${server.id}`;
     input.value = state.drafts.get(draftKey(server)) || "";
     input.addEventListener("input", () => state.drafts.set(draftKey(server), input.value));
     field.append(el("span", "", "Model name"), input);

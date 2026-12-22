@@ -264,6 +264,18 @@ async function runOllamaOperation(operation, { nodeId: requestedNodeId, ...paylo
   }
 }
 
+// Build 222: the memory of one computer, for the model fit estimate. null
+// when it could not be read: the estimate then says "Unknown".
+async function getSystemMemoryBytes(options = {}) {
+  try {
+    if (isApplicationHostTarget(options)) return require("os").totalmem();
+    const total = Number((await agentClient.getSystemStats(getOptionalNodeConfig(options)))?.memory?.total);
+    return Number.isFinite(total) && total > 0 ? total : null;
+  } catch {
+    return null;
+  }
+}
+
 async function createDockerContainer(payload = {}) {
   const nodeId = getRequestNodeId(payload);
   assertDockerEnabledForNode(payload);
@@ -1257,6 +1269,7 @@ module.exports = {
   dockerComposeAction,
   execDockerContainer,
   preflightDockerContainer,
+  getSystemMemoryBytes,
   runOllamaOperation,
   deleteInstance,
   duplicateInstance,
