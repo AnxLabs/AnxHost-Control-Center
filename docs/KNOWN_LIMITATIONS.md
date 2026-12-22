@@ -50,6 +50,12 @@ AI page and Ollama:
 - A download belongs to the app or Agent that started it. If that restarts, download the model again: Ollama
   continues from what it has.
 - Agents older than Build 221 cannot manage Ollama or pass a GPU on; the app asks to update them.
+- The suggested models are a fixed list that changes with an AnxHost update. Their sizes and minimum Ollama versions were
+  read from Ollama's registry on 2026-12-22; `node scripts/ai-model-catalog-smoke.js --live` compares them again.
+- "Fits the GPU" and the other labels are estimates from the download size, the GPU memory Ollama reported and the
+  computer's memory. Long conversations need more. With several GPUs only the largest one is counted. Without Ollama's
+  start log, or for a saved model that is not downloaded yet, the label is "Unknown".
+- Saved models are kept on this PC only and are not part of a Blueprint or of another computer.
 
 Server updates:
 

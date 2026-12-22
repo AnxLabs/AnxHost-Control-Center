@@ -3,6 +3,7 @@
 This file holds the plan of the build in progress first, then the plans of
 earlier builds, kept unchanged as the record.
 
+- **Build 222: AI Model Catalog** (v2.1, in progress, below)
 - **Build 221: Ollama and AI hosting** (v2.1, published 2026-12-21 as public stable, below)
 - **Build 220: Operation Fleet** (published 2026-12-13 as `v2.1-build220`, below)
 - **Build 219: Operation Blueprints** (published 2026-12-09 as `v2.0-build219` from RC9 `f992e530`, below)
@@ -10,6 +11,44 @@ earlier builds, kept unchanged as the record.
 - **Build 217: Operation Refinement** (published 2026-11-27 as `v2.0-build217` from RC1 `9e1b3455`, below)
 - **Build 216: AnxHost CC Rebirth** (complete; published 2026-11-27, see
   "Build 216" further down)
+
+---
+
+# Build 222: AI Model Catalog
+
+| Field | Value |
+| --- | --- |
+| Status | v2.1 Build 222. Built and checked locally; not pushed, signed, installed or published. |
+| Baseline | `origin/dev` at `5200afb2` (Build 221 promoted) |
+| Development branch | `claude/anxhost-build-221-ollama` (continued) |
+| Direction | ANXHOST-NORTHSTAR, 222 "Custom AI Model Catalog"; scope approved by the owner on 2026-12-22 ("Yes, build it") |
+
+**Goal:** choose a model without knowing its exact name, and know before a download of several GB whether it suits the computer.
+
+| Part | Where |
+| --- | --- |
+| Suggested models | `config/ai-model-catalog.json` |
+| Fit estimate, minimum Ollama version | `src/shared/aiModelFit.js`, used by the page and the tests |
+| Saved models (`ai-models.json` on this PC) | `src/services/aiModelCatalogService.js` |
+| Page and app | `src/renderer/aiPage.js`, `src/ipc/ollamaIpc.js` |
+
+**Decisions**
+
+1. The list ships with the app. AnxHost does not search ollama.com; a download still uses Build 221's own checks.
+2. The label is an estimate and says so. What is not reported is "Unknown". Only Test says where a model really runs.
+3. A model that needs a newer Ollama can't be downloaded from the list, because Ollama would refuse it.
+4. Too big asks first and is not refused. Saving is owner-only, like downloading.
+5. A saved list that can't be read is reported and never written over.
+6. No Agent change: a Build 221 Agent is enough.
+
+**Also in this build:** three fixes found when a computer moved from an SSH tunnel to Tailscale: `918dbde9` (an edited
+address was not saved), `7ce70f20` (Find Tailscale route offered a name the Agent refuses), `0b79520e` (a remote computer
+was treated as this PC).
+
+**Out of scope:** searching ollama.com, other AI servers, chat apps, training, model variants with their own system prompt.
+
+**Evidence:** `ai-model-catalog-smoke` (8, and `--live` against Ollama's registry), `ai-page-ui-qa` (17, real app and real
+Agent, stand-in Ollama), and the node checks of the three fixes. A completed real download has still not been tested.
 
 ---
 
