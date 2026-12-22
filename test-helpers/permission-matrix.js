@@ -245,7 +245,7 @@ const IPC_FAMILIES = [
     guard: "permission",
     allow: ["owner-unlocked", "operator-unlocked", "viewer-unlocked"],
     channels: [
-      "ollama:getStatus",
+      "ollama:getStatus", "ollama:getCatalog", "ollama:getMemory",
       "docker:getSnapshot", "docker:listContainers", "docker:inspectContainer", "docker:listImages",
       "docker:inspectImage", "docker:listNetworks", "docker:listVolumes", "docker:inspectVolume",
       "docker:inspectNetwork", "docker:listComposeProjects", "docker:getLogs", "docker:getStats",
@@ -273,6 +273,7 @@ const IPC_FAMILIES = [
     allow: ["owner-unlocked"],
     channels: [
       "ollama:start", "ollama:pullModel", "ollama:cancelPull", "ollama:testModel", "ollama:unloadModel", "ollama:deleteModel",
+      "ollama:saveModel", "ollama:removeSavedModel",
       "docker:create", "docker:pullImage", "docker:rename", "docker:exec", "docker:updateService",
       "docker:createNetwork", "docker:connectNetwork", "docker:disconnectNetwork",
     ],
