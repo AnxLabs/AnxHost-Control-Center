@@ -51,7 +51,7 @@
     const text = el("div", "addon-row__text");
     text.append(
       el("strong", "", formatDateTime(backup.createdAt)),
-      el("span", "addon-row__meta", [backup.type === "world" ? "World only" : "Whole server", formatBytes(Number(backup.size) || 0), backup.name && backup.name !== backup.id ? backup.name : null].filter(Boolean).join(" · ")),
+      el("span", "addon-row__meta", [backup.type === "world" ? "World only" : "Whole server", backup.type === "world" && backup.uncompressedSize === 0 ? "Empty, no world in it" : formatBytes(Number(backup.size) || 0), backup.name && backup.name !== backup.id ? backup.name : null].filter(Boolean).join(" · ")),
     );
     const verification = el("span", "server-backup-verification");
     verification.append(createBackupVerificationPill(getBackupVerificationState(backup)));

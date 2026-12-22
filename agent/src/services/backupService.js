@@ -1213,9 +1213,10 @@ async function listBackups(options = {}) {
     } else {
       backup.consistency = backup.consistency === "stopped" ? "stopped" : "crash";
     }
+    const emptyWorld = isEmptyWorldBackup(backup);
     const instanceIndex = instanceIndexes.get(backup.instanceId) ?? 0;
-    instanceIndexes.set(backup.instanceId, instanceIndex + 1);
-    if (!newestBackupIds.has(backup.instanceId)) {
+    if (!emptyWorld) instanceIndexes.set(backup.instanceId, instanceIndex + 1);
+    if (!emptyWorld && !newestBackupIds.has(backup.instanceId)) {
       newestBackupIds.set(backup.instanceId, backup.id);
     }
     const schedule = scheduleByInstance.get(backup.instanceId) || null;
@@ -1223,7 +1224,7 @@ async function listBackups(options = {}) {
     const createdAtMs = new Date(backup.createdAt).getTime();
     const ageMs = Number.isFinite(createdAtMs) ? Math.max(0, nowMs - createdAtMs) : null;
     const tooOld = ageMs !== null && createdAtMs < retentionCutoffMs(maxAgeDays);
-    const beyondKeepLast = Number.isFinite(keepLast) && keepLast > 0 && instanceIndex >= keepLast;
+    const beyondKeepLast = !emptyWorld && Number.isFinite(keepLast) && keepLast > 0 && instanceIndex >= keepLast;
     const reasons = [];
     if (tooOld) reasons.push("backup_age_exceeds_max_age_days");
     if (beyondKeepLast) reasons.push("beyond_keep_last_count");
@@ -1286,6 +1287,13 @@ function resolveRetentionPolicy(options = {}, schedule = null) {
   };
 }
 
+// A world backup without any data: made before Build 222, or the safety copy of
+// a restore into an empty world. It never counts as a recovery point, so it
+// cannot push a real one out.
+function isEmptyWorldBackup(backup) {
+  return backup.type === "world" && backup.uncompressedSize === 0;
+}
+
 async function pruneRetention(instanceId, options = {}) {
   let schedule = null;
   if (options.keepLast == null || options.maxAgeDays == null) {
@@ -1303,8 +1311,10 @@ async function pruneRetention(instanceId, options = {}) {
   const pruned = [];
   const skipped = [];
 
-  for (const [index, backup] of backups.entries()) {
-    const tooMany = Number.isFinite(keepLast) && keepLast > 0 && index >= keepLast;
+  let recoveryPoints = 0;
+  for (const backup of backups) {
+    const index = isEmptyWorldBackup(backup) ? null : recoveryPoints++;
+    const tooMany = index !== null && Number.isFinite(keepLast) && keepLast > 0 && index >= keepLast;
     const tooOld = new Date(backup.createdAt).getTime() < cutoff;
     if (!tooMany && !tooOld) {
       continue;
@@ -1336,7 +1346,7 @@ async function assertBackupAllowedForInstance(instanceId) {
   }
 }
 
-async function performCreateBackup(payload = {}) {
+async function performCreateBackup(payload = {}, { allowEmptyWorld = false } = {}) {
   const instanceId = validateInstanceId(payload.instanceId);
   await assertBackupAllowedForInstance(instanceId);
   const type = String(payload.type || "full") === "world" ? "world" : "full";
@@ -1353,6 +1363,11 @@ async function performCreateBackup(payload = {}) {
   // the archive anyway (one file over the per-entry limit, too many entries,
   // or a tar stream over the expanded limit once headers are counted).
   assertArchiveWithinRestoreLimits(await collectArchiveEntries(instancePath, sourcePaths));
+  // An installer can create the world folder long before the first start, and a
+  // lost world can leave it behind. A copy of it restores nothing.
+  if (type === "world" && sourceSize === 0 && !allowEmptyWorld) {
+    throw createBackupError("WORLD_PATH_NOT_FOUND", 404);
+  }
   await ensureDiskSpace(getBackupRoot(), sourceSize, "BACKUP_DISK_SPACE_INSUFFICIENT");
 
   // Workload-consistent backup hook (V2-F): "crash" stays byte-identical to
@@ -1525,7 +1540,8 @@ async function createSafetySnapshot(instanceId, type = "full") {
     type: type === "world" ? "world" : "full",
     createdBy: "restore-safety",
     retention: { keepLast: 9999, maxAgeDays: 3650 },
-  });
+    // The state before a restore can be an empty world; undoing needs it.
+  }, { allowEmptyWorld: true });
 }
 
 // Canonical stop-then-verify pattern: read the live status, stop through the

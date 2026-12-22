@@ -18,7 +18,7 @@ earlier builds, kept unchanged as the record.
 
 | Field | Value |
 | --- | --- |
-| Status | v2.1 Build 222. Signed RC2 installed on the owner's PC. Not published. |
+| Status | v2.1 Build 222. Signed RC2 installed on the owner's PC. A backup fix after RC2 is committed locally and needs RC3. Not published. |
 | Baseline | `origin/dev` at `5200afb2` (Build 221 promoted) |
 | Development branch | `claude/anxhost-build-221-ollama` (continued) |
 | Direction | ANXHOST-NORTHSTAR, 222 "Custom AI Model Catalog"; scope approved by the owner on 2026-12-22 ("Yes, build it") |
@@ -39,7 +39,7 @@ earlier builds, kept unchanged as the record.
 3. A model that needs a newer Ollama can't be downloaded from the list, because Ollama would refuse it.
 4. Too big asks first and is not refused. Saving is owner-only, like downloading.
 5. A saved list that can't be read is reported and never written over.
-6. The catalog needs no Agent change: a Build 221 Agent is enough. The clearer download errors on another computer need its Agent on Build 222.
+6. The catalog needs no Agent change: a Build 221 Agent is enough. The clearer download errors and the empty-world check on another computer need its Agent on Build 222.
 
 **Also in this build:** three fixes found when a computer moved from an SSH tunnel to Tailscale: `918dbde9` (an edited
 address was not saved), `7ce70f20` (Find Tailscale route offered a name the Agent refuses), `0b79520e` (a remote computer
@@ -79,7 +79,13 @@ program files validly signed; checksums match the update manifests; packaged cod
 page 18/18, server updates 7/7. Installed over RC1 after `confirmed`: 2,125 of 2,125 program files equal to the signed build, Helper on
 `2.1-build222`, 0 of 794 data files missing, computer list unchanged. Not tested: a PC restart, a completed real model download.
 
-**Next gate:** the owner accepts the AI page in use and authorizes publication. Pushing the tag `v2.1-build222` publishes a prerelease, so it comes after acceptance.
+**After RC2, 2026-12-22:** both Better MC backups on Anxlab hold only an empty `data/world` folder; they were made before the server's first start and
+nothing was lost. AnxHost had saved them as complete, and such a copy counted as the newest backup, so the clean-up could delete older real ones. Fixed in
+`backupService.js` at the owner's request ("YES fix it"): an empty world-only backup is refused with `WORLD_PATH_NOT_FOUND`, except the safety copy of a
+restore, and empty copies no longer count in the clean-up. The list says "Empty, no world in it". Checks: `backup-world-scopes-smoke` (fails on the old
+code) and 20 other backup, restore and update smokes. RC2 does not contain this.
+
+**Next gate:** the owner approves the push and a signed RC3, installs it, accepts the AI page in use and authorizes publication. Pushing the tag `v2.1-build222` publishes a prerelease, so it comes after acceptance.
 ---
 
 # Build 221: Ollama and AI hosting

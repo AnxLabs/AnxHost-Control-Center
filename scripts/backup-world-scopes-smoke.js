@@ -237,6 +237,44 @@ async function main() {
     "Known games without any recognized save layout must keep the documented WORLD_PATH_NOT_FOUND error.",
   );
 
+  // An empty world folder (left by an installer, or by a lost world) is not a
+  // backup, and never costs a real one. Until Build 222 it was saved as
+  // complete and the clean-up then deleted older real backups.
+  const emptyPath = createInstanceDir("smoke-empty-world");
+  writeInstanceConfig(emptyPath, { id: "smoke-empty-world", displayName: "Empty World", state: "Stopped" });
+  const emptyLevel = path.join(emptyPath, writeInstanceFile(emptyPath, "data/world/level.dat", "real-level"));
+  const create = (type, extra = {}) => backupService.createBackup({ instanceId: "smoke-empty-world", type, createdBy: "smoke", ...extra });
+  const listed = async () => (await backupService.listBackups({ instanceId: "smoke-empty-world" })).backups;
+  const age = (backup, days) => {
+    const file = path.join(process.env.AGENT_BACKUP_ROOT, `${backup.id}.json`);
+    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), createdAt: new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString() }));
+  };
+  const older = (await create("world")).backup;
+  const real = (await create("world")).backup;
+  age(older, 40);
+  age(real, 31);
+  fs.rmSync(emptyLevel);
+  const noWorld = (error) => error?.code === "WORLD_PATH_NOT_FOUND";
+  await assert.rejects(() => create("world"), noWorld, "A world folder without data is not a backup.");
+  await assert.rejects(() => create("world", { createdBy: "schedule", retention: { keepLast: 1, maxAgeDays: 1 }, allowEmptyWorld: true }), noWorld, "A caller cannot switch the check off.");
+  assert.deepStrictEqual((await listed()).map((backup) => backup.id), [real.id, older.id], "A refused backup deletes nothing.");
+
+  // Restoring into the empty world still works; its safety copy is empty.
+  const restored = (await backupService.restoreBackup({ backupId: real.id, confirmOverwrite: true })).restore;
+  assert.strictEqual(fs.readFileSync(emptyLevel, "utf8"), "real-level", "The lost world comes back.");
+  let list = await listed();
+  assert.deepStrictEqual(list.map((backup) => [backup.id, backup.uncompressedSize === 0, backup.protectedNewest]), [[restored.safetyBackupId, true, false], [real.id, false, true], [older.id, false, false]], "The newest real backup is the protected one, not the empty copy.");
+
+  // An empty copy uses none of the places a real backup should have.
+  age(real, 2);
+  age(older, 3);
+  await create("world", { retention: { keepLast: 3, maxAgeDays: 30 } });
+  assert.deepStrictEqual((await listed()).filter((backup) => backup.uncompressedSize > 0).length, 3, "Three real backups fit beside an empty copy.");
+  age({ id: restored.safetyBackupId }, 31);
+  await create("full", { retention: { keepLast: 10, maxAgeDays: 30 } });
+  list = await listed();
+  assert(!list.some((backup) => backup.id === restored.safetyBackupId) && list.length === 4, "An old empty copy is cleaned up; the real backups stay.");
+
   // Pin the per-game layout knowledge in the shared instance service core.
   const coreSource = fs.readFileSync(path.join(__dirname, "..", "src", "shared", "instances", "instanceServiceCore.js"), "utf8");
   [
