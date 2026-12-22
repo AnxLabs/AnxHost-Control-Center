@@ -64,8 +64,11 @@ A first `rc:validate` run is not counted: with the processor at 100%, Windows st
 and 624 program files validly signed; checksums match the update manifests; packaged code equal to the commit. The signed app in separate
 profiles: AI page 17/17, computer switch 5/5, server updates 7/7, node routes 2/2. Not installed.
 
-**Next gate:** the owner confirms installing RC1 over Build 221. Pushing the tag `v2.1-build222` publishes a prerelease, so it comes after acceptance.
+**RC1 installed, 2026-12-22:** over Build 221 on the owner's PC after `confirmed`. 2,125 of 2,125 program files equal to the signed build, Helper on
+`2.1-build222`, 0 of 794 data files missing, computer list unchanged, no new kind of error in the app log. Not tested: a PC restart, a completed real
+model download.
 
+**Next gate:** the owner accepts the AI page in use and authorizes publication. Pushing the tag `v2.1-build222` publishes a prerelease, so it comes after acceptance.
 ---
 
 # Build 221: Ollama and AI hosting
