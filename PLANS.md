@@ -50,6 +50,19 @@ was treated as this PC).
 **Evidence:** `ai-model-catalog-smoke` (8, and `--live` against Ollama's registry), `ai-page-ui-qa` (17, real app and real
 Agent, stand-in Ollama), and the node checks of the three fixes. A completed real download has still not been tested.
 
+**Release validation, 2026-12-22, Windows**
+
+| Run | Commit | Result |
+| --- | --- | --- |
+| `npm run rc:validate` (`RC_FAIL_FAST=0`) | `5585729d` | 461 of 462 |
+| The failure (no permission rows for the new channels), fixed and rerun alone (only a test helper changed) | `67550dc6` | 1 of 1 |
+| The 52 `qa:release` checks that `rc:validate` does not contain, in a clean clone | `5585729d` | 51 of 52: `server-updates-ui-qa` lost its window (cause not found); alone it passed twice, last on `67550dc6` |
+
+A first `rc:validate` run is not counted: with the processor at 100%, Windows stopped starting its test processes.
+
+**Next gate:** the owner approves the push to `dev` and the signed RC1 (Desktop Release, started by hand, no publishing).
+Pushing the tag `v2.1-build222` publishes a prerelease, so it comes after acceptance.
+
 ---
 
 # Build 221: Ollama and AI hosting
