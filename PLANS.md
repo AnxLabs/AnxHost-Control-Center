@@ -18,7 +18,7 @@ earlier builds, kept unchanged as the record.
 
 | Field | Value |
 | --- | --- |
-| Status | v2.1 Build 222. Signed RC1 installed on the owner's PC. An error message fix after RC1 is committed locally and needs RC2. Not published. |
+| Status | v2.1 Build 222. Signed RC2 installed on the owner's PC. Not published. |
 | Baseline | `origin/dev` at `5200afb2` (Build 221 promoted) |
 | Development branch | `claude/anxhost-build-221-ollama` (continued) |
 | Direction | ANXHOST-NORTHSTAR, 222 "Custom AI Model Catalog"; scope approved by the owner on 2026-12-22 ("Yes, build it") |
@@ -71,10 +71,15 @@ model download.
 **After RC1, 2026-12-22:** the first real download failed. The owner's PC has IPv6 addresses but no IPv6 internet, and Ollama gave up; the same
 download failed without AnxHost. AnxHost hid that reason: Ollama's message starts with a signed storage link that filled the space, and the
 pop-up replaced the text with a general one. Fixed for every Ollama error (`ollamaService.js`, `aiPage.js`, `showToast` in `app.js`), at the
-owner's request ("Yes, fix it"). Checks: `ollama-service-smoke` 16/16 (O16 fails on the old code), `ai-page-ui-qa` 18/18, and 7 other affected
+owner's request ("Yes, fix it"). Checks: `ollama-service-smoke` 16/16 (O16 fails on the old code), `ai-page-ui-qa` 18/18, and 8 other affected
 smokes. RC1 does not contain this.
 
-**Next gate:** the owner approves the push and a signed RC2, installs it, accepts the AI page in use and authorizes publication. Pushing the tag `v2.1-build222` publishes a prerelease, so it comes after acceptance.
+**Signed RC2, 2026-12-22:** run 51159357646 on `6b7abecb` (`dev`), publish skipped. `rc:validate` on Linux 462 of 462. Setup, portable and 625
+program files validly signed; checksums match the update manifests; packaged code equal to the commit. The signed app in separate profiles: AI
+page 18/18, server updates 7/7. Installed over RC1 after `confirmed`: 2,125 of 2,125 program files equal to the signed build, Helper on
+`2.1-build222`, 0 of 794 data files missing, computer list unchanged. Not tested: a PC restart, a completed real model download.
+
+**Next gate:** the owner accepts the AI page in use and authorizes publication. Pushing the tag `v2.1-build222` publishes a prerelease, so it comes after acceptance.
 ---
 
 # Build 221: Ollama and AI hosting
