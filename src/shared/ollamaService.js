@@ -152,6 +152,37 @@ function shortText(value, max = 80) {
   return typeof value === "string" && value ? value.slice(0, max) : null;
 }
 
+// A web address in one of Ollama's errors can be a temporary signed link,
+// longer than the reason that follows it. Only a short, plain address is kept.
+function shortenAddress(address) {
+  const [, link, ending] = /^(.*?)([:;,.)\]]*)$/.exec(address);
+  try {
+    const url = new URL(link);
+    const plain = !url.search && !url.username && !url.password && link.length <= 80;
+    return `${plain ? link : `${url.protocol}//${url.host}/…`}${ending}`;
+  } catch {
+    return `(web address)${ending}`;
+  }
+}
+
+// Ollama's own words, short enough to show. Null when it gave no reason.
+function readOllamaReason(value, max = 400) {
+  if (typeof value !== "string") return null;
+  const reason = value.replace(/https?:\/\/[^\s"'<>]+/gi, shortenAddress).replace(/\s+/g, " ").trim();
+  return reason.length > max ? `${reason.slice(0, max - 1)}…` : reason || null;
+}
+
+// A download fails like this when the computer running Ollama cannot reach the
+// server that holds the model. The rest of Go's message only makes sense to
+// its programmers, so it comes last.
+function describePullFailure(value) {
+  const reason = readOllamaReason(value, 1000);
+  const network = reason && /\b(?:dial tcp|lookup \S+:|read tcp|write tcp|TLS handshake timeout)[^]*$/i.exec(reason)?.[0];
+  if (!network) return readOllamaReason(value);
+  const ipv6 = /^dial tcp \[/i.test(network);
+  return `Ollama could not reach the download server${ipv6 ? " over IPv6" : ""}. Check that computer's internet connection, then download it again. Ollama said: ${readOllamaReason(network, 200)}`;
+}
+
 function sizeOf(value) {
   return Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : null;
 }
@@ -251,7 +282,7 @@ function createOllamaService({
     let payload = null;
     try { payload = text ? JSON.parse(text) : {}; } catch { /* handled below */ }
     if (response.status === 404 && method !== "GET") throw ollamaError("OLLAMA_MODEL_NOT_FOUND", "That model is not installed.", 404);
-    if (!response.ok) throw ollamaError("OLLAMA_REQUEST_FAILED", `Ollama refused the request: ${shortText(payload?.error, 300) || `status ${response.status}`}`, 502);
+    if (!response.ok) throw ollamaError("OLLAMA_REQUEST_FAILED", `Ollama refused the request: ${readOllamaReason(payload?.error, 300) || `status ${response.status}`}`, 502);
     if (!payload || typeof payload !== "object") throw ollamaError("OLLAMA_RESPONSE_INVALID", "The program at that address did not answer like Ollama.", 502);
     return payload;
   }
@@ -461,7 +492,7 @@ function createOllamaService({
   function applyPullLine(pull, line) {
     let event;
     try { event = JSON.parse(line); } catch { return; }
-    if (event?.error) throw ollamaError("OLLAMA_PULL_FAILED", String(event.error).slice(0, 400), 502);
+    if (event?.error) throw ollamaError("OLLAMA_PULL_FAILED", describePullFailure(event.error) || "Ollama stopped the download without giving a reason.", 502);
     if (typeof event?.status === "string") pull.step = event.status.slice(0, 120);
     if (event?.status === "success") pull.state = "complete";
     if (typeof event?.digest === "string" && Number(event.total) > 0) {
@@ -498,7 +529,7 @@ function createOllamaService({
         const reply = await response.text().catch(() => "");
         let reason = "";
         try { reason = JSON.parse(reply).error; } catch { /* no reason given */ }
-        throw ollamaError("OLLAMA_PULL_FAILED", shortText(reason, 400) || `Ollama refused the download (status ${response.status}).`, 502);
+        throw ollamaError("OLLAMA_PULL_FAILED", describePullFailure(reason) || `Ollama refused the download (status ${response.status}).`, 502);
       }
       const decoder = new TextDecoder();
       let buffered = "";

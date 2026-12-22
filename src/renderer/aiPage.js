@@ -51,8 +51,8 @@
     return node;
   }
 
-  function toast(message, tone) {
-    if (typeof showToast === "function") showToast(message, tone);
+  function toast(message, tone, options) {
+    if (typeof showToast === "function") showToast(message, tone, options);
   }
 
   function unwrap(result, fallback) {
@@ -158,7 +158,7 @@
     for (const pull of after?.pulls || []) {
       if (!running.has(pull.id)) continue;
       if (pull.state === "complete") toast(`${pull.model} is ready to use.`, "success");
-      if (pull.state === "failed") toast(`${pull.model} was not downloaded. ${pull.error || ""}`.trim(), "error");
+      if (pull.state === "failed") toast(`${pull.model} was not downloaded. ${pull.error || ""}`.trim(), "error", { plain: true });
     }
   }
 
@@ -169,7 +169,9 @@
     try {
       await operation();
     } catch (error) {
-      toast(error?.message || fallback, "error");
+      // This page's own errors say what went wrong; others, such as an Agent that
+      // does not answer, still get the app's usual explanation.
+      toast(error?.message || fallback, "error", { plain: /^(?:OLLAMA|AI)_/.test(error?.code || "") });
     } finally {
       state.busy.delete(key);
       await refresh({ quiet: true });

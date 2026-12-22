@@ -35387,8 +35387,10 @@ function bindToastInteractions() {
   });
 }
 
-function showToast(message, tone = null) {
-  const formatted = formatFriendlyToastMessage(message, tone);
+// `plain` is for a message that already explains itself: it is shown as written,
+// not matched against the broad patterns for generic failures.
+function showToast(message, tone = null, { plain = false } = {}) {
+  const formatted = plain ? { message: String(message || "") } : formatFriendlyToastMessage(message, tone);
   const displayMessage = formatted.message || String(message || "");
   const nextTone = inferToastTone(displayMessage, tone);
   const persisted = shouldPersistToastNotification(displayMessage, nextTone);

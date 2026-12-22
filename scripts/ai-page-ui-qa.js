@@ -24,6 +24,8 @@
 //   A15 saved models: add, change the note, read again from disk, remove
 //   A16 the list for a computer behind an Agent
 //   A17 a model that is too big asks before it is downloaded
+//   A18 a failed download gives the reason, not a long signed link, in the row
+//       and in the pop-up
 //
 // Usage: node scripts/ai-page-ui-qa.js [--screenshots=<folder>]
 
@@ -139,6 +141,16 @@ async function run() {
     await waitFor(page, (scope) => !document.querySelector(`${scope} [data-testid="ai-pull"]`), ai, "the cancelled download to leave");
     for (let i = 0; i < 50 && !ollama.pulls.get("big:70b").closed; i += 1) await page.waitForTimeout(100);
     check("A4", ollama.pulls.get("big:70b").closed, "Cancel closes the download at Ollama");
+
+    await input.fill("unreachable:1b");
+    await input.press("Enter");
+    await waitFor(page, (scope) => document.querySelector(`${scope} [role="progressbar"]`), ai, "the download that will fail");
+    ollama.pulls.get("unreachable:1b").response.end(`${JSON.stringify({ error: `max retries exceeded: Get "https://storage.example/ollama/blobs/data?X-Amz-Signature=${"a".repeat(600)}": dial tcp [2001:db8::1]:443: connectex: A connection attempt failed because the connected party did not properly respond after a period of time, or established connection failed because connected host has failed to respond.` })}\n`);
+    await waitFor(page, (scope) => /could not reach/.test(document.querySelector(`${scope} [data-testid="ai-pull"]`)?.innerText || ""), ai, "the reason");
+    const reason = await page.evaluate((scope) => { const row = document.querySelector(`${scope} [data-testid="ai-pull"]`); return { text: row.innerText, popup: document.querySelector(".toast.is-visible")?.textContent || "", everywhere: document.body.innerText, fits: row.scrollWidth <= row.clientWidth }; }, ai);
+    await page.locator(`${ai} [data-testid="ai-pull"]`).scrollIntoViewIfNeeded();
+    await shot("ai-download-failed");
+    check("A18", /download server over IPv6\. .*internet connection.*dial tcp \[2001:db8::1\]:443/s.test(reason.text) && !/X-Amz|aaaa/.test(reason.everywhere) && reason.fits && /^unreachable:1b was not downloaded\. Ollama could not reach the download server over IPv6/.test(reason.popup), `${reason.text.replace(/\s+/g, " ")} | pop-up: ${reason.popup}`);
 
     const remove = page.locator(`${ai} button[aria-label="Delete qwen3:4b"]`);
     await remove.click();
@@ -370,7 +382,7 @@ async function run() {
   }
   const failed = results.filter((ok) => !ok).length;
   console.log(`ai-page-ui-qa: ${results.length - failed}/${results.length} passed`);
-  if (failed || results.length !== 17) process.exitCode = 1;
+  if (failed || results.length !== 18) process.exitCode = 1;
 }
 
 run().catch((error) => {

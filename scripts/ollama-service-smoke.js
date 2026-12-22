@@ -20,6 +20,8 @@
 //   O12 the Agent route and its permissions
 //   O13 GPU choices: fixed arguments, refused without a grant, per platform
 //   O14 Marketplace: template, image per GPU, kept by an update
+//   O16 errors: the reason is kept, signed links are not shown (the first
+//       message is a real one, with a made-up signature)
 //   O15 a test never disturbs a model in memory without agreement
 
 const assert = require("assert");
@@ -280,6 +282,52 @@ async function main() {
       assert.deepStrictEqual([result.state, /stopped making progress/.test(result.error)], ["failed", true]);
 
       await assert.rejects(service.pullModel({ serverId: "native", model: "gemma4:31b-cloud" }), code("OLLAMA_CLOUD_MODEL"));
+    } finally { await fake.close(); }
+  });
+
+  await check("O16 readable errors", async () => {
+    const signed = `https://dd20bb89.r2.cloudflarestorage.com/ollama/docker/registry/v2/blobs/sha256/de/${"d".repeat(64)}/data?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=QAKEY%2F20261222&X-Amz-Expires=86400&X-Amz-SignedHeaders=host&X-Amz-Signature=${"a".repeat(400)}`;
+    const noAnswer = "connectex: A connection attempt failed because the connected party did not properly respond after a period of time, or established connection failed because connected host has failed to respond.";
+    const messages = {
+      ipv6: `max retries exceeded: Get "${signed}": dial tcp [2606:4700:113::1]:443: ${noAnswer}`,
+      ipv4: `max retries exceeded: Get "${signed}": dial tcp 172.64.66.1:443: ${noAnswer}`,
+      dns: 'pull model manifest: Get "https://registry.ollama.ai/v2/library/dns/manifests/latest": dial tcp: lookup registry.ollama.ai: no such host',
+      disk: `write ${signed}: There is not enough space on the disk.`,
+      login: "Get http://qa:hidden@proxy.example/v2/: denied",
+      old: "The model you are attempting to pull requires a newer version of Ollama.\n\nPlease download the latest version at:\n\n\thttps://ollama.com/download",
+      object: { reason: "unexpected" },
+    };
+    const fake = await fakeOllama({
+      "POST /api/pull": (response, body) => {
+        const [kind, refused] = body.model.split(":");
+        response.writeHead(refused === "refused" ? 500 : 200);
+        response.end(`${JSON.stringify({ error: messages[kind] })}\n`);
+      },
+      "POST /api/generate": (response) => { response.writeHead(500); response.end(JSON.stringify({ error: `load failed: ${signed}: not enough memory` })); },
+    });
+    try {
+      const service = windows(fake.host);
+      const failure = async (model) => {
+        const { pull } = await service.pullModel({ serverId: "native", model });
+        const entry = await until(async () => { const found = (await service.getStatus()).pulls.find((item) => item.id === pull.id); return found.state !== "downloading" && found; }, model);
+        assert.strictEqual(entry.state, "failed");
+        assert.ok(entry.error.length <= 400 && !/X-Amz|QAKEY|hidden|aaaa/.test(entry.error), entry.error);
+        return entry.error;
+      };
+      // Ollama reports a failure in the stream or as a refused request.
+      for (const how of ["latest", "refused"]) {
+        assert.match(await failure(`ipv6:${how}`), /^Ollama could not reach the download server over IPv6\. Check .* Ollama said: dial tcp \[2606:4700:113::1\]:443: connectex: A connection attempt failed/);
+        assert.match(await failure(`ipv4:${how}`), /^Ollama could not reach the download server\. .*dial tcp 172\.64\.66\.1:443/);
+        assert.match(await failure(`dns:${how}`), /^Ollama could not reach the download server\. .*no such host$/);
+        assert.strictEqual(await failure(`disk:${how}`), "write https://dd20bb89.r2.cloudflarestorage.com/…: There is not enough space on the disk.");
+        assert.strictEqual(await failure(`login:${how}`), "Get http://proxy.example/…: denied");
+        assert.match(await failure(`old:${how}`), /latest version at: https:\/\/ollama\.com\/download$/, "a short, plain address stays usable");
+        assert.match(await failure(`object:${how}`), /^Ollama (stopped|refused) the download/);
+      }
+      await assert.rejects(service.testModel({ serverId: "native", model: "a", allowInterrupt: true }), (error) => {
+        assert.strictEqual(error.message, "Ollama refused the request: load failed: https://dd20bb89.r2.cloudflarestorage.com/…: not enough memory");
+        return true;
+      });
     } finally { await fake.close(); }
   });
 

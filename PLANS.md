@@ -18,7 +18,7 @@ earlier builds, kept unchanged as the record.
 
 | Field | Value |
 | --- | --- |
-| Status | v2.1 Build 222. Built and checked locally; not pushed, signed, installed or published. |
+| Status | v2.1 Build 222. Signed RC1 installed on the owner's PC. An error message fix after RC1 is committed locally and needs RC2. Not published. |
 | Baseline | `origin/dev` at `5200afb2` (Build 221 promoted) |
 | Development branch | `claude/anxhost-build-221-ollama` (continued) |
 | Direction | ANXHOST-NORTHSTAR, 222 "Custom AI Model Catalog"; scope approved by the owner on 2026-12-22 ("Yes, build it") |
@@ -39,7 +39,7 @@ earlier builds, kept unchanged as the record.
 3. A model that needs a newer Ollama can't be downloaded from the list, because Ollama would refuse it.
 4. Too big asks first and is not refused. Saving is owner-only, like downloading.
 5. A saved list that can't be read is reported and never written over.
-6. No Agent change: a Build 221 Agent is enough.
+6. The catalog needs no Agent change: a Build 221 Agent is enough. The clearer download errors on another computer need its Agent on Build 222.
 
 **Also in this build:** three fixes found when a computer moved from an SSH tunnel to Tailscale: `918dbde9` (an edited
 address was not saved), `7ce70f20` (Find Tailscale route offered a name the Agent refuses), `0b79520e` (a remote computer
@@ -68,7 +68,13 @@ profiles: AI page 17/17, computer switch 5/5, server updates 7/7, node routes 2/
 `2.1-build222`, 0 of 794 data files missing, computer list unchanged, no new kind of error in the app log. Not tested: a PC restart, a completed real
 model download.
 
-**Next gate:** the owner accepts the AI page in use and authorizes publication. Pushing the tag `v2.1-build222` publishes a prerelease, so it comes after acceptance.
+**After RC1, 2026-12-22:** the first real download failed. The owner's PC has IPv6 addresses but no IPv6 internet, and Ollama gave up; the same
+download failed without AnxHost. AnxHost hid that reason: Ollama's message starts with a signed storage link that filled the space, and the
+pop-up replaced the text with a general one. Fixed for every Ollama error (`ollamaService.js`, `aiPage.js`, `showToast` in `app.js`), at the
+owner's request ("Yes, fix it"). Checks: `ollama-service-smoke` 16/16 (O16 fails on the old code), `ai-page-ui-qa` 18/18, and 7 other affected
+smokes. RC1 does not contain this.
+
+**Next gate:** the owner approves the push and a signed RC2, installs it, accepts the AI page in use and authorizes publication. Pushing the tag `v2.1-build222` publishes a prerelease, so it comes after acceptance.
 ---
 
 # Build 221: Ollama and AI hosting

@@ -1,6 +1,6 @@
 # AnxHost Control Center v2.1 — Build 222
 
-Build 222 helps you pick an AI model that suits your computer, and fixes three problems with computers you reach over Tailscale. Your servers, computers, settings, backups, SSH profiles and paired phones carry over when you update.
+Build 222 helps you pick an AI model that suits your computer, makes failed downloads easier to understand, and fixes three problems with computers you reach over Tailscale. Your servers, computers, settings, backups, SSH profiles and paired phones carry over when you update.
 
 **Before you update from Build 218 or older:** if this PC runs servers, stop them in My Servers first. The older version can't save them when Setup closes it. From Build 219, Setup asks them to save and stop for you.
 
@@ -15,6 +15,7 @@ Build 222 helps you pick an AI model that suits your computer, and fixes three p
 - **Changing a computer's address** now saves the new address. Before, AnxHost kept using the old one.
 - **Find Tailscale route** now uses the computer's Tailscale address. Before, it could pick a name that the Agent refused.
 - **A computer that was once reached as "This PC"** is no longer treated as this PC after it moves to another address, so it no longer shows this PC's service controls.
+- **A failed model download** now tells you why, for example that the computer can't reach the download server. Before, a long web address or a general message hid the reason. Other computers need Agent Build 222 for this.
 
 ## Security
 
@@ -32,4 +33,4 @@ Build 222 helps you pick an AI model that suits your computer, and fixes three p
 ## QA
 
 - New regression checks cover the suggested models, the estimate, the saved list and the AI page in the real app with a real Agent and a stand-in Ollama. The sizes and versions were compared with Ollama's own registry.
-- Each of the three fixes has a check that fails on the old code.
+- Each of the four fixes has a check that fails on the old code.
