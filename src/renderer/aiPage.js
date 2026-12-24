@@ -260,7 +260,7 @@
       state.tests.set(key, { state: "running", model: model.name });
       render();
       [...content.querySelectorAll("[data-ai-server-id]")].find((card) => card.dataset.aiServerId === server.id)
-        ?.querySelector('[data-testid="ai-test-result"]')?.scrollIntoView({ block: "nearest" });
+        ?.querySelector("[data-ai-test-result]")?.scrollIntoView({ block: "nearest" });
       const ask = (allowInterrupt) => api().testModel({ nodeId, serverId: server.id, model: model.name, allowInterrupt });
       try {
         let result = await ask(false);
@@ -537,6 +537,7 @@
       node.append(body);
     }
     node.dataset.testid = "ai-test-result";
+    node.dataset.aiTestResult = "";
     return node;
   }
 
