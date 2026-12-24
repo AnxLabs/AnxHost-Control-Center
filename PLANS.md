@@ -18,7 +18,7 @@ earlier builds, kept unchanged as the record.
 
 | Field | Value |
 | --- | --- |
-| Status | v2.1 Build 222. Signed RC2 installed on the owner's PC. RC3 with a backup fix and two AI page fixes is built and checked, not installed. Not published. |
+| Status | v2.1 Build 222. RC3 with a backup fix and two AI page fixes is installed. The Local Agent died twice (open). Not published. |
 | Baseline | `origin/dev` at `5200afb2` (Build 221 promoted) |
 | Development branch | `claude/anxhost-build-221-ollama` (continued) |
 | Direction | ANXHOST-NORTHSTAR, 222 "Custom AI Model Catalog"; scope approved by the owner on 2026-12-22 ("Yes, build it") |
@@ -94,9 +94,16 @@ code. RC2 does not contain this.
 **Signed RC3, 2026-12-24:** the owner approved the push and the build. The first run (51679339568, `f7a36219`) stopped at suite 22: `aiPage.js` selected by
 `data-testid`. Fixed in `a9eb2487`; run 51680140230 passed 462/462 and built Windows and Linux, publish skipped. Signatures, checksums and update manifests
 are valid and the packaged source equals the commit; the only Agent code change since RC2 is `backupService.js`. The signed app passes `ai-page-ui-qa` 19/19
-and `server-view-ui-qa` 10/10. Setup SHA-256: `0e992438435e7de84d7d04d436a2cdb4f8430210e51f80d15821dab64d719eb7`. Not installed yet.
+and `server-view-ui-qa` 10/10. Setup SHA-256: `0e992438435e7de84d7d04d436a2cdb4f8430210e51f80d15821dab64d719eb7`. RC3 was installed over
+RC2 the same day: 2,125 program files equal to the signed build, 0 of 793 data files missing.
 
-**Next gate:** the owner approves installing RC3, accepts the AI page in use and authorizes publication. Pushing the tag `v2.1-build222` publishes a prerelease, so it comes after acceptance.
+**Open: the Local Agent dies without a trace.** On the owner's PC it was found stopped twice, with no shutdown entry: task result 143 (between 2026-12-22
+21:50 and 2026-12-24 16:22) and `0x80000003` (2026-12-24, within 16 minutes of the RC3 install). Memory was at 50%, the CPU near 99% from another project's
+builds. `--agent` runs as an Electron main process and starts a GPU helper it does not need; in a separate Electron 43 app, 6 failures of that helper end the
+whole process with exactly `0x80000003` ("GPU process isn't usable"). `disableHardwareAcceleration()` alone does not prevent it; `disable-gpu` with
+`in-process-gpu` starts no helper. Likely cause of the second stop, not proven; 143 is unexplained. The task's restart setting did not bring the Agent back.
+
+**Next gate:** the owner decides on the Agent fix, accepts the AI page in use and authorizes publication. Pushing the tag `v2.1-build222` publishes a prerelease, so it comes after acceptance.
 ---
 
 # Build 221: Ollama and AI hosting
