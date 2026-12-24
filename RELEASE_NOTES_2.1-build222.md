@@ -17,6 +17,8 @@ Build 222 helps you pick an AI model that suits your computer, makes failed down
 - **A computer that was once reached as "This PC"** is no longer treated as this PC after it moves to another address, so it no longer shows this PC's service controls.
 - **A failed model download** now tells you why, for example that the computer can't reach the download server. Before, a long web address or a general message hid the reason. Other computers need Agent Build 222 for this.
 - **A World only backup of an empty world** is now refused, and it never counts toward the backups AnxHost keeps. Before, it was saved as a good backup and could push out older real ones. The Backups list marks the empty ones you already have. Other computers need Agent Build 222 to be protected.
+- **The result of Test** on the AI page now appears right under the model you tested. Before, it was below the whole list, often off the screen.
+- **The number next to Models** no longer adds up a total size. Models can share files, so the total was too high. Each model still shows its own size.
 
 ## Security
 
@@ -34,4 +36,4 @@ Build 222 helps you pick an AI model that suits your computer, makes failed down
 ## QA
 
 - New regression checks cover the suggested models, the estimate, the saved list and the AI page in the real app with a real Agent and a stand-in Ollama. The sizes and versions were compared with Ollama's own registry.
-- Each of the five fixes has a check that fails on the old code.
+- Each fix has a check that fails on the old code.

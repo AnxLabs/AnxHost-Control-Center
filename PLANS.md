@@ -18,7 +18,7 @@ earlier builds, kept unchanged as the record.
 
 | Field | Value |
 | --- | --- |
-| Status | v2.1 Build 222. Signed RC2 installed on the owner's PC. A backup fix after RC2 is committed locally and needs RC3. Not published. |
+| Status | v2.1 Build 222. Signed RC2 installed on the owner's PC. A backup fix and two AI page fixes after RC2 are committed locally and need RC3. Not published. |
 | Baseline | `origin/dev` at `5200afb2` (Build 221 promoted) |
 | Development branch | `claude/anxhost-build-221-ollama` (continued) |
 | Direction | ANXHOST-NORTHSTAR, 222 "Custom AI Model Catalog"; scope approved by the owner on 2026-12-22 ("Yes, build it") |
@@ -84,6 +84,12 @@ nothing was lost. AnxHost had saved them as complete, and such a copy counted as
 `backupService.js` at the owner's request ("YES fix it"): an empty world-only backup is refused with `WORLD_PATH_NOT_FOUND`, except the safety copy of a
 restore, and empty copies no longer count in the clean-up. The list says "Empty, no world in it". Checks: `backup-world-scopes-smoke` (fails on the old
 code) and 20 other backup, restore and update smokes. RC2 does not contain this.
+
+**AI page in use, 2026-12-24:** with Ollama 0.40.25, RC2 downloaded `qwen3.5:0.8b` on the owner's PC and Test ran it fully on the GPU (about 93 tokens
+per second). Most of its files came from an Ollama download stopped minutes earlier. Two problems were seen and fixed at the owner's request ("Fix both
+first"): the Test result was below the whole list, and the total size counted shared files once per model (123 GB shown, 44 GB on disk). The result is now
+under the tested model, and the total is gone because Ollama does not report shared files. Check A19 in `ai-page-ui-qa` (19 checks) fails on the old
+code. RC2 does not contain this.
 
 **Next gate:** the owner approves the push and a signed RC3, installs it, accepts the AI page in use and authorizes publication. Pushing the tag `v2.1-build222` publishes a prerelease, so it comes after acceptance.
 ---

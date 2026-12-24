@@ -111,6 +111,11 @@
   white-space: nowrap;
 }
 
+:root[data-shell="ahx"] .ai-table .ai-test-row td {
+  font-weight: var(--ahx-weight-regular);
+  white-space: normal;
+}
+
 :root[data-shell="ahx"] .ai-test {
   display: flex;
   flex-direction: column;

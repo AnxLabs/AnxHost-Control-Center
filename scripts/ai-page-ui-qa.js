@@ -26,6 +26,8 @@
 //   A17 a model that is too big asks before it is downloaded
 //   A18 a failed download gives the reason, not a long signed link, in the row
 //       and in the pop-up
+//   A19 the test result is under the tested model and on screen; the heading
+//       does not add up files that models share
 //
 // Usage: node scripts/ai-page-ui-qa.js [--screenshots=<folder>]
 
@@ -188,7 +190,17 @@ async function run() {
     await waitFor(page, (scope) => /works/.test(document.querySelector(`${scope} [data-testid="ai-test-result"]`)?.innerText || ""), ai, "the test result");
     const tested = await page.evaluate((scope) => document.querySelector(`${scope} [data-testid="ai-test-result"]`).innerText, ai);
     check("A10", askedFirst && tests().length === 1 && /75% GPU/.test(tested) && /about 96 tokens per second/.test(tested) && /Hello there!/.test(tested) && /Until unloaded/.test(await pageText()), `Cancel sends nothing; result: ${tested.replace(/\n/g, " | ")}`);
-    await page.locator(`${ai} [data-testid="ai-test-result"]`).scrollIntoViewIfNeeded();
+    // The result belongs to the model's row, on screen, and shared files are not added up.
+    const placed = await page.evaluate((scope) => {
+      const result = document.querySelector(`${scope} [data-testid="ai-test-result"]`);
+      const box = result.getBoundingClientRect();
+      return {
+        under: result.closest("tr")?.previousElementSibling?.cells[0]?.innerText || "",
+        visible: box.height > 0 && box.top >= 0 && box.bottom <= window.innerHeight,
+        heading: document.querySelector(`${scope} [data-testid="ai-models"] h3`).innerText,
+      };
+    }, ai);
+    check("A19", placed.under === "llama3.2:3b" && placed.visible && placed.heading === "Models (2)", `result under "${placed.under}", on screen: ${placed.visible}, heading "${placed.heading}"`);
     await shot("ai-test");
     if (shots) {
       await page.evaluate(() => applyShellTheme("light"));
@@ -382,7 +394,7 @@ async function run() {
   }
   const failed = results.filter((ok) => !ok).length;
   console.log(`ai-page-ui-qa: ${results.length - failed}/${results.length} passed`);
-  if (failed || results.length !== 18) process.exitCode = 1;
+  if (failed || results.length !== 19) process.exitCode = 1;
 }
 
 run().catch((error) => {

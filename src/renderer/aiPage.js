@@ -259,6 +259,8 @@
     return act(`model:${server.id}:${model.name}`, async () => {
       state.tests.set(key, { state: "running", model: model.name });
       render();
+      [...content.querySelectorAll("[data-ai-server-id]")].find((card) => card.dataset.aiServerId === server.id)
+        ?.querySelector('[data-testid="ai-test-result"]')?.scrollIntoView({ block: "nearest" });
       const ask = (allowInterrupt) => api().testModel({ nodeId, serverId: server.id, model: model.name, allowInterrupt });
       try {
         let result = await ask(false);
@@ -487,15 +489,15 @@
   }
 
   function drawModels(server) {
-    const total = server.models.reduce((sum, model) => sum + (model.cloud ? 0 : model.sizeBytes || 0), 0);
-    const node = section(!server.modelsKnown ? "Models" : `Models (${server.models.length}${total ? `, ${bytes(total)}` : ""})`);
+    // No total size: models share files, and Ollama does not say which ones.
+    const node = section(!server.modelsKnown ? "Models" : `Models (${server.models.length})`);
     node.dataset.testid = "ai-models";
     if (!server.modelsKnown) return node;
     if (!server.models.length) {
       node.append(el("p", "ai-muted", "No models yet. Download one below."));
       return node;
     }
-    node.append(table(["Model", "Details", "Size", ""], server.models.map((model) => {
+    const list = table(["Model", "Details", "Size", ""], server.models.map((model) => {
       const disabled = state.busy.has(`model:${server.id}:${model.name}`);
       const details = model.cloud ? "Runs on ollama.com, not on this computer" : [model.parameters, model.quantization].filter(Boolean).join(", ") || "—";
       const actions = [];
@@ -503,9 +505,21 @@
       if (state.nodeId === THIS_PC && !model.cloud) actions.push(button("Use in Assistant", () => useInAssistant(server, model), { action: "assistant", name: `Use ${model.name} in the AI Assistant`, disabled }));
       actions.push(button("Delete", () => deleteModel(server, model), { action: "delete", name: `Delete ${model.name}`, disabled, variant: "danger" }));
       return [model.name, details, model.cloud ? "—" : bytes(model.sizeBytes), actions];
-    })));
+    }));
+    node.append(list);
     const test = state.tests.get(`${state.nodeId}|${server.id}`);
-    if (test) node.append(drawTest(test));
+    if (test) {
+      // Under the tested model, where Test was clicked: the list can be long.
+      const row = list.querySelectorAll("tbody tr")[server.models.findIndex((model) => model.name === test.model)];
+      if (row) {
+        const line = el("tr", "ai-test-row");
+        const cell = el("td");
+        cell.colSpan = row.cells.length;
+        cell.append(drawTest(test));
+        line.append(cell);
+        row.after(line);
+      } else node.append(drawTest(test));
+    }
     return node;
   }
 
