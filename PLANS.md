@@ -18,7 +18,7 @@ earlier builds, kept unchanged as the record.
 
 | Field | Value |
 | --- | --- |
-| Status | v2.1 Build 222. Signed RC2 installed on the owner's PC. A backup fix and two AI page fixes after RC2 are committed locally and need RC3. Not published. |
+| Status | v2.1 Build 222. Signed RC2 installed on the owner's PC. RC3 with a backup fix and two AI page fixes is built and checked, not installed. Not published. |
 | Baseline | `origin/dev` at `5200afb2` (Build 221 promoted) |
 | Development branch | `claude/anxhost-build-221-ollama` (continued) |
 | Direction | ANXHOST-NORTHSTAR, 222 "Custom AI Model Catalog"; scope approved by the owner on 2026-12-22 ("Yes, build it") |
@@ -91,7 +91,12 @@ first"): the Test result was below the whole list, and the total size counted sh
 under the tested model, and the total is gone because Ollama does not report shared files. Check A19 in `ai-page-ui-qa` (19 checks) fails on the old
 code. RC2 does not contain this.
 
-**Next gate:** the owner approves the push and a signed RC3, installs it, accepts the AI page in use and authorizes publication. Pushing the tag `v2.1-build222` publishes a prerelease, so it comes after acceptance.
+**Signed RC3, 2026-12-24:** the owner approved the push and the build. The first run (51679339568, `f7a36219`) stopped at suite 22: `aiPage.js` selected by
+`data-testid`. Fixed in `a9eb2487`; run 51680140230 passed 462/462 and built Windows and Linux, publish skipped. Signatures, checksums and update manifests
+are valid and the packaged source equals the commit; the only Agent code change since RC2 is `backupService.js`. The signed app passes `ai-page-ui-qa` 19/19
+and `server-view-ui-qa` 10/10. Setup SHA-256: `0e992438435e7de84d7d04d436a2cdb4f8430210e51f80d15821dab64d719eb7`. Not installed yet.
+
+**Next gate:** the owner approves installing RC3, accepts the AI page in use and authorizes publication. Pushing the tag `v2.1-build222` publishes a prerelease, so it comes after acceptance.
 ---
 
 # Build 221: Ollama and AI hosting
