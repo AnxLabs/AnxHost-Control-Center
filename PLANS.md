@@ -18,7 +18,7 @@ earlier builds, kept unchanged as the record.
 
 | Field | Value |
 | --- | --- |
-| Status | v2.1 Build 222. RC3 with a backup fix and two AI page fixes is installed. RC4 with three Local Agent fixes is built and checked, not installed. Not published. |
+| Status | v2.1 Build 222. RC3 with a backup fix and two AI page fixes is installed. RC4 with three Local Agent fixes is installed for acceptance. Not published. |
 | Baseline | `origin/dev` at `5200afb2` (Build 221 promoted) |
 | Development branch | `claude/anxhost-build-221-ollama` (continued) |
 | Direction | ANXHOST-NORTHSTAR, 222 "Custom AI Model Catalog"; scope approved by the owner on 2026-12-22 ("Yes, build it") |
@@ -114,14 +114,14 @@ whole process with exactly `0x80000003` ("GPU process isn't usable"). `disableHa
   restart policy "never". It writes what happened, with the task result, to the Agent log.
 - Checked with a temporary task, never with the installed one: a crash and an outside kill were restarted in 6.6 s and 11 s, a normal exit and an ended task stayed
   stopped, also from a packed `app.asar`. `agent-guardian-smoke` and `agent-connectivity-fixes-smoke` fail on the old code.
-- Not checked yet: the signed app with the elevated task, and an update over RC3.
 
 **RC4 (2026-12-24, owner: "Push and build").** Commit `ca6d606d`, run 51702416803: `rc:validate` 463/463, Windows and Linux built, publishing skipped. Signatures,
 checksums and manifests are valid and the packaged source equals the commit. The signed app, run as a separate Agent in test mode with its own data folder and port:
 no GPU helper, stops when asked, and the guardian outlives a crash without touching the installed app's task. Setup SHA-256:
-`d6065bb660624db256610106c94be767d9e03082d3fb09a37b58d9e4d917dd89`.
+`d6065bb660624db256610106c94be767d9e03082d3fb09a37b58d9e4d917dd89`. Installed over RC3 the same day after `confirmed`: 2,125 program files equal to the
+signed build, 0 of 793 data files missing; the elevated task and its Agent run at normal priority (task 5, process 8). A crash of the real Agent is not tested yet.
 
-**Next gate:** the owner allows the RC4 install, accepts it in use and authorizes publication. Pushing the tag `v2.1-build222` publishes a prerelease, so it comes after acceptance.
+**Next gate:** the owner accepts RC4 in use and authorizes publication. Pushing the tag `v2.1-build222` publishes a prerelease, so it comes after acceptance.
 ---
 
 # Build 221: Ollama and AI hosting
