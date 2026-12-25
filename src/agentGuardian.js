@@ -15,6 +15,7 @@ const { execFile, spawn } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 const { AGENT_PROCESS_RECORD } = require("./shared/agentStopRequest");
+const { StructuredLogger } = require("./shared/structuredLogger");
 const { WINDOWS_AGENT_TASK_NAME } = require("./shared/windowsAgentScheduledTask");
 
 const RESTARTS_FILE = "agent-restarts.json";
@@ -53,11 +54,19 @@ function parseTaskRow(csv = "") {
   return { lastResult: cells[6] ?? null, command: cells[8] || "" };
 }
 
+// The Agent's own log (agent/src/services/diagnosticsLogger.js). The desktop's
+// diagnosticsService needs Electron, which a plain Node process doesn't have.
+function writeAgentLog(configDir, severity, message, details) {
+  const directory = process.env.ANXOS_LOG_DIR || path.join(path.dirname(configDir), "logs");
+  new StructuredLogger({ directory, source: "agent", processName: "guardian" }).write(severity, "unexpected-stop", message, details);
+}
+
 const schtasks = (args) => new Promise((resolve) => {
   execFile("schtasks.exe", args, { windowsHide: true, timeout: SCHTASKS_TIMEOUT_MS }, (error, stdout) => resolve({ ok: !error, stdout: String(stdout || "") }));
 });
 
-async function restartAgent({ configDir, agentPid, taskName = WINDOWS_AGENT_TASK_NAME, executable = process.execPath, run = schtasks, wait = sleep, log = () => {} }) {
+async function restartAgent({ configDir, agentPid, taskName = WINDOWS_AGENT_TASK_NAME, executable = process.execPath, run = schtasks, wait = sleep }) {
+  const log = (...entry) => writeAgentLog(configDir, ...entry);
   await wait(RESTART_DELAY_MS);
   const readRecord = () => readJson(path.join(configDir, AGENT_PROCESS_RECORD));
   const isBack = () => {
@@ -106,11 +115,8 @@ function main() {
   const configDir = process.env.ANXHUB_CONFIG_DIR;
   const agentPid = Number(process.argv[2]);
   if (!configDir || !Number.isInteger(agentPid)) return;
-  const log = (severity, message, details) => {
-    try { require("./services/diagnosticsService").log(severity, "agent", "unexpected-stop", message, details, { file: "agent" }); } catch {}
-  };
   process.stdin.on("error", () => {});
-  process.stdin.once("close", () => restartAgent({ configDir, agentPid, taskName: process.argv[3], log }).finally(() => process.exit(0)));
+  process.stdin.once("close", () => restartAgent({ configDir, agentPid, taskName: process.argv[3] }).finally(() => process.exit(0)));
   process.stdin.resume();
 }
 

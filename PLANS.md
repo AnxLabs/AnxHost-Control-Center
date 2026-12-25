@@ -18,7 +18,7 @@ earlier builds, kept unchanged as the record.
 
 | Field | Value |
 | --- | --- |
-| Status | v2.1 Build 222. RC3 with a backup fix and two AI page fixes is installed. RC4 with three Local Agent fixes is installed for acceptance. Not published. |
+| Status | v2.1 Build 222. RC3 with a backup fix and two AI page fixes is installed. RC4 with three Local Agent fixes is installed for acceptance; its crash message is fixed locally. Not published. |
 | Baseline | `origin/dev` at `5200afb2` (Build 221 promoted) |
 | Development branch | `claude/anxhost-build-221-ollama` (continued) |
 | Direction | ANXHOST-NORTHSTAR, 222 "Custom AI Model Catalog"; scope approved by the owner on 2026-12-22 ("Yes, build it") |
@@ -119,7 +119,12 @@ whole process with exactly `0x80000003` ("GPU process isn't usable"). `disableHa
 checksums and manifests are valid and the packaged source equals the commit. The signed app, run as a separate Agent in test mode with its own data folder and port:
 no GPU helper, stops when asked, and the guardian outlives a crash without touching the installed app's task. Setup SHA-256:
 `d6065bb660624db256610106c94be767d9e03082d3fb09a37b58d9e4d917dd89`. Installed over RC3 the same day after `confirmed`: 2,125 program files equal to the
-signed build, 0 of 793 data files missing; the elevated task and its Agent run at normal priority (task 5, process 8). A crash of the real Agent is not tested yet.
+signed build, 0 of 793 data files missing; the elevated task and its Agent run at normal priority (task 5, process 8). The owner then
+allowed one crash of the real Agent: it answered again after 3.9 s, at normal priority and with a new guardian.
+
+**Found in RC4: the guardian writes nothing to the log.** It loaded the desktop's `diagnosticsService`, which needs Electron; the installed guardian is a plain
+Node process, so the message was dropped. The tests ran where Electron could be loaded. It now uses `StructuredLogger` directly, checked with the signed program
+without Electron, and `agent-guardian-smoke` runs without Electron. Committed locally, needs an RC5. The restart itself is not affected.
 
 **Next gate:** the owner accepts RC4 in use and authorizes publication. Pushing the tag `v2.1-build222` publishes a prerelease, so it comes after acceptance.
 ---

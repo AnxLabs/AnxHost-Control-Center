@@ -5,17 +5,31 @@
 const assert = require("assert");
 const { spawn } = require("child_process");
 const fs = require("fs");
+const Module = require("module");
 const os = require("os");
 const path = require("path");
+
+// The installed guardian is a plain Node process: Electron can't be loaded.
+const load = Module._load;
+Module._load = function (request, ...rest) {
+  if (request === "electron") throw Object.assign(new Error("Cannot find module 'electron'"), { code: "MODULE_NOT_FOUND" });
+  return load.call(this, request, ...rest);
+};
+delete process.env.ANXOS_LOG_DIR;
 const { MAX_RESTARTS, RESTART_WINDOW_MS, mayRestart, parseTaskRow, restartAgent } = require("../src/agentGuardian");
 
 const ROOT = path.join(__dirname, "..");
 const executable = "C:\\Program Files\\AnxOS\\AnxOS Control Center.exe";
 const temporary = [];
 const configFolder = () => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "anxhost-guardian-"));
-  temporary.push(folder);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "anxhost-guardian-"));
+  temporary.push(root);
+  const folder = path.join(root, "config");
+  fs.mkdirSync(folder);
   return folder;
+};
+const readLog = (configDir) => {
+  try { return fs.readFileSync(path.join(configDir, "..", "logs", "agent.log"), "utf8").trim().split("\n").map((line) => JSON.parse(line)); } catch { return []; }
 };
 const writeRecord = (configDir, record) => fs.writeFileSync(path.join(configDir, "agent-process.json"), JSON.stringify(record));
 const taskRow = ({ lastResult = "-2147483645", command = `${executable} --agent` } = {}) =>
@@ -51,10 +65,22 @@ async function checkDecisions() {
   assert.deepStrictEqual(await outcomeOf({ row: "" }), { outcome: "other-task", runs: 0 }, "an uninstalled task must not be run");
 }
 
+async function checkLog() {
+  const crashed = configFolder();
+  await outcomeOf({ configDir: crashed });
+  const [entry] = readLog(crashed);
+  assert.strictEqual(entry?.operation, "unexpected-stop", "a crash must be in the Agent's log");
+  assert.strictEqual(entry.context.lastResult, "-2147483645", "the log must hold what Windows says about the crash");
+  const stopped = configFolder();
+  await outcomeOf({ configDir: stopped, record: { pid: 100, stopped: true } });
+  assert.deepStrictEqual(readLog(stopped), [], "a stop on purpose is not a crash");
+}
+
 async function checkCrashLoop() {
   const configDir = configFolder();
   for (let crash = 1; crash <= MAX_RESTARTS; crash += 1) assert.strictEqual((await outcomeOf({ configDir })).outcome, "restarted");
   assert.deepStrictEqual(await outcomeOf({ configDir }), { outcome: "gave-up", runs: 0 }, "an Agent that keeps crashing must not be started forever");
+  assert(/not started again/.test(readLog(configDir).pop().message), "giving up must be in the Agent's log");
   assert.strictEqual(mayRestart(configDir, Date.now() + RESTART_WINDOW_MS + 1000), true, "old crashes must not count");
 }
 
@@ -118,6 +144,7 @@ function checkAgentMode() {
     checkAgentMode();
     checkTaskRow();
     await checkDecisions();
+    await checkLog();
     await checkCrashLoop();
     await checkProcesses();
     console.log("Agent guardian smoke checks passed.");
