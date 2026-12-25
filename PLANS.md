@@ -18,7 +18,7 @@ earlier builds, kept unchanged as the record.
 
 | Field | Value |
 | --- | --- |
-| Status | v2.1 Build 222. RC3 with a backup fix and two AI page fixes is installed. The Local Agent died twice (open). Not published. |
+| Status | v2.1 Build 222. RC3 with a backup fix and two AI page fixes is installed. Three Local Agent fixes are ready for an RC4. Not published. |
 | Baseline | `origin/dev` at `5200afb2` (Build 221 promoted) |
 | Development branch | `claude/anxhost-build-221-ollama` (continued) |
 | Direction | ANXHOST-NORTHSTAR, 222 "Custom AI Model Catalog"; scope approved by the owner on 2026-12-22 ("Yes, build it") |
@@ -97,13 +97,26 @@ are valid and the packaged source equals the commit; the only Agent code change 
 and `server-view-ui-qa` 10/10. Setup SHA-256: `0e992438435e7de84d7d04d436a2cdb4f8430210e51f80d15821dab64d719eb7`. RC3 was installed over
 RC2 the same day: 2,125 program files equal to the signed build, 0 of 793 data files missing.
 
-**Open: the Local Agent dies without a trace.** On the owner's PC it was found stopped twice, with no shutdown entry: task result 143 (between 2026-12-22
+**Found in RC3: the Local Agent dies without a trace.** On the owner's PC it was found stopped twice, with no shutdown entry: task result 143 (between 2026-12-22
 21:50 and 2026-12-24 16:22) and `0x80000003` (2026-12-24, within 16 minutes of the RC3 install). Memory was at 50%, the CPU near 99% from another project's
 builds. `--agent` runs as an Electron main process and starts a GPU helper it does not need; in a separate Electron 43 app, 6 failures of that helper end the
 whole process with exactly `0x80000003` ("GPU process isn't usable"). `disableHardwareAcceleration()` alone does not prevent it; `disable-gpu` with
 `in-process-gpu` starts no helper. Likely cause of the second stop, not proven; 143 is unexplained. The task's restart setting did not bring the Agent back.
 
-**Next gate:** the owner decides on the Agent fix, accepts the AI page in use and authorizes publication. Pushing the tag `v2.1-build222` publishes a prerelease, so it comes after acceptance.
+**Agent fixes, committed locally, for RC4 (owner: "Yes, fix them").**
+
+- **Normal priority.** Windows runs a scheduled task at priority 7, below normal, and every server the Agent starts inherits it. The Agent missed three
+  health requests of 20 s each while a game compiled. A stand-in task on the same busy PC started in 60.9 s at priority 7 and 0.7 s at 5. Setup and the Agent's own
+  repair now register priority 5; an older task is reported for repair but still run.
+- **No GPU helper.** `--agent` sets `disable-gpu` and `in-process-gpu`. The stand-in had no GPU process.
+- **Restart after a crash.** `src/agentGuardian.js`, a small detached Node process, runs the startup task again when the Agent goes away without having been
+  asked to: at most 5 times in 10 minutes, and never after a normal exit, an ended task (0x41306), an uninstall, for another installation's task, or with
+  restart policy "never". It writes what happened, with the task result, to the Agent log.
+- Checked with a temporary task, never with the installed one: a crash and an outside kill were restarted in 6.6 s and 11 s, a normal exit and an ended task stayed
+  stopped, also from a packed `app.asar`. `agent-guardian-smoke` and `agent-connectivity-fixes-smoke` fail on the old code.
+- Not checked yet: the signed app with the elevated task, and an update over RC3.
+
+**Next gate:** the owner allows an RC4 with the Agent fixes, accepts it in use and authorizes publication. Pushing the tag `v2.1-build222` publishes a prerelease, so it comes after acceptance.
 ---
 
 # Build 221: Ollama and AI hosting

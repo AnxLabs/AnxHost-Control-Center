@@ -33,7 +33,7 @@ function Stop-OwnedAgentProcess {
     Where-Object {
       $_.ExecutablePath -and
       [IO.Path]::GetFullPath($_.ExecutablePath) -eq $normalizedExecutable -and
-      ($_.CommandLine -match '(?i)(?:^|\s)--agent(?:\s|$)' -or $_.CommandLine -match '(?i)local-agent-runtime.+agent[\\/]src[\\/]server\.js')
+      ($_.CommandLine -match '(?i)(?:^|\s)--agent(?:\s|$)' -or $_.CommandLine -match '(?i)local-agent-runtime.+agent[\\/]src[\\/]server\.js' -or $_.CommandLine -match '(?i)agentGuardian\.js')
     } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 }
@@ -214,7 +214,9 @@ $action = New-ScheduledTaskAction -Execute $ExecutablePath -Argument "--agent" -
 $principal = New-ScheduledTaskPrincipal -UserId $UserId -LogonType Interactive -RunLevel Highest
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $UserId
 # No execution time limit: the default PT72H ends the Agent after 3 days.
-$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+# Priority 5 is normal. The default 7 runs the Agent, and the servers it starts,
+# below normal, so any busy program on this PC keeps them waiting.
+$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -Priority 5 -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
 Register-ScheduledTask -TaskName $taskName -Action $action -Principal $principal -Trigger $trigger -Settings $settings -Force | Out-Null
 Start-ScheduledTask -TaskName $taskName
 

@@ -54,6 +54,11 @@ const qaMode = process.argv.includes("--qa-mode") || process.env.ANXOS_QA_MODE =
 const agentMode = process.argv.includes("--agent");
 if (agentMode) {
   app.setPath("sessionData", path.join(app.getPath("userData"), "AgentRuntimeSession"));
+  // The Agent shows nothing. Chromium still started a GPU helper for it, and
+  // ends the whole process (0x80000003) when that helper keeps failing.
+  app.disableHardwareAcceleration();
+  app.commandLine.appendSwitch("disable-gpu");
+  app.commandLine.appendSwitch("in-process-gpu");
 }
 if (qaMode) {
   app.disableHardwareAcceleration();
@@ -853,6 +858,7 @@ app.whenReady().then(async () => {
       workingDirectory: path.dirname(process.execPath),
     }, { file: "agent" });
     require(agentControl._test.getAgentScript());
+    if (process.platform === "win32" && config.restartPolicy !== "never") require("./src/agentGuardian").startGuardian();
     return;
   }
   logWindowLifecycle("app-ready", "Electron app ready; starting desktop initialization.");

@@ -207,7 +207,9 @@ async function checkTaskTimeLimit() {
   const registration = task.buildWindowsTaskRegistrationScript(canonical);
   assert(/-ExecutionTimeLimit \(\[TimeSpan\]::Zero\)/.test(registration), "registration must remove the default 72 h execution time limit");
   assert(/-RestartCount [1-9]/.test(registration) && /-RestartInterval /.test(registration), "registration must restart the Agent task when it fails");
+  assert(/-Priority [4-6]\b/.test(registration), "registration must run the Agent at normal priority, not the default 7");
   const inspection = task.buildWindowsTaskInspectionScript();
+  assert(inspection.includes("$task.Settings.Priority"), "inspection must read the priority");
   assert(inspection.includes("$task.Settings.ExecutionTimeLimit") && inspection.includes("$task.Settings.RestartCount"), "inspection must read the time limit and restart count");
 
   const snapshot = (settings) => ({
@@ -222,11 +224,16 @@ async function checkTaskTimeLimit() {
   assert(task.compareWindowsAgentTask(snapshot({ executionTimeLimit: "PT72H", restartCount: 3 }), canonical).mismatches.includes("execution-time-limit"), "a PT72H task must be reported for repair");
   assert(task.compareWindowsAgentTask(snapshot({ executionTimeLimit: "PT0S", restartCount: 0 }), canonical).mismatches.includes("restart-on-failure"), "a task that never restarts must be reported for repair");
   assert.deepStrictEqual(task.compareWindowsAgentTask(snapshot({ executionTimeLimit: "PT0S", restartCount: 3 }), canonical).mismatches, [], "an unlimited task that restarts on failure is canonical");
+  const slowTask = task.compareWindowsAgentTask(snapshot({ executionTimeLimit: "PT0S", restartCount: 3, priority: 7 }), canonical);
+  assert.deepStrictEqual(slowTask.mismatches, ["priority"], "a below-normal task must be reported for repair");
+  assert.strictEqual(slowTask.runnable, true, "a below-normal task must still be run");
+  assert.strictEqual(task.compareWindowsAgentTask(snapshot({ executionTimeLimit: "PT0S", restartCount: 3, priority: 5 }), canonical).matches, true, "a normal-priority task is canonical");
 
   const installer = fs.readFileSync(path.join(ROOT, "windows", "install-agent-task.ps1"), "utf8");
   const settingsLine = installer.split(/\r?\n/).find((line) => line.includes("New-ScheduledTaskSettingsSet")) || "";
   assert(/-ExecutionTimeLimit \(\[TimeSpan\]::Zero\)/.test(settingsLine), "the installer must register the task without a time limit");
   assert(/-RestartCount [1-9]/.test(settingsLine) && /-RestartInterval /.test(settingsLine), "the installer must register the restart-on-failure policy");
+  assert(/-Priority [4-6]\b/.test(settingsLine), "the installer must register the task at normal priority");
 }
 
 // agent-connectivity-2a

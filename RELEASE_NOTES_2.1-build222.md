@@ -1,6 +1,6 @@
 # AnxHost Control Center v2.1 — Build 222
 
-Build 222 helps you pick an AI model that suits your computer, makes failed downloads easier to understand, protects your backups when a world is empty, and fixes three problems with computers you reach over Tailscale. Your servers, computers, settings, backups, SSH profiles and paired phones carry over when you update.
+Build 222 helps you pick an AI model that suits your computer, makes failed downloads easier to understand, protects your backups when a world is empty, keeps the Agent running on a busy PC, and fixes three problems with computers you reach over Tailscale. Your servers, computers, settings, backups, SSH profiles and paired phones carry over when you update.
 
 **Before you update from Build 218 or older:** if this PC runs servers, stop them in My Servers first. The older version can't save them when Setup closes it. From Build 219, Setup asks them to save and stop for you.
 
@@ -17,6 +17,8 @@ Build 222 helps you pick an AI model that suits your computer, makes failed down
 - **A computer that was once reached as "This PC"** is no longer treated as this PC after it moves to another address, so it no longer shows this PC's service controls.
 - **A failed model download** now tells you why, for example that the computer can't reach the download server. Before, a long web address or a general message hid the reason. Other computers need Agent Build 222 for this.
 - **A World only backup of an empty world** is now refused, and it never counts toward the backups AnxHost keeps. Before, it was saved as a good backup and could push out older real ones. The Backups list marks the empty ones you already have. Other computers need Agent Build 222 to be protected.
+- **The Agent on Windows no longer slows down behind other programs.** Windows ran it, and the servers it started, below normal priority. On a busy PC it could stop answering for more than a minute.
+- **The Agent on Windows starts again by itself after a crash**, usually within 15 seconds. It stays stopped when you stop it, and AnxHost stops trying after 5 crashes in 10 minutes. It also no longer starts a graphics helper that it never needed and that could end it.
 - **The result of Test** on the AI page now appears right under the model you tested. Before, it was below the whole list, often off the screen.
 - **The number next to Models** no longer adds up a total size. Models can share files, so the total was too high. Each model still shows its own size.
 
