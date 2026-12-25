@@ -18,7 +18,7 @@ earlier builds, kept unchanged as the record.
 
 | Field | Value |
 | --- | --- |
-| Status | v2.1 Build 222. RC3 with a backup fix and two AI page fixes is installed. Three Local Agent fixes are ready for an RC4. Not published. |
+| Status | v2.1 Build 222. RC3 with a backup fix and two AI page fixes is installed. RC4 with three Local Agent fixes is built and checked, not installed. Not published. |
 | Baseline | `origin/dev` at `5200afb2` (Build 221 promoted) |
 | Development branch | `claude/anxhost-build-221-ollama` (continued) |
 | Direction | ANXHOST-NORTHSTAR, 222 "Custom AI Model Catalog"; scope approved by the owner on 2026-12-22 ("Yes, build it") |
@@ -103,7 +103,7 @@ builds. `--agent` runs as an Electron main process and starts a GPU helper it do
 whole process with exactly `0x80000003` ("GPU process isn't usable"). `disableHardwareAcceleration()` alone does not prevent it; `disable-gpu` with
 `in-process-gpu` starts no helper. Likely cause of the second stop, not proven; 143 is unexplained. The task's restart setting did not bring the Agent back.
 
-**Agent fixes, committed locally, for RC4 (owner: "Yes, fix them").**
+**Agent fixes in RC4 (owner: "Yes, fix them").**
 
 - **Normal priority.** Windows runs a scheduled task at priority 7, below normal, and every server the Agent starts inherits it. The Agent missed three
   health requests of 20 s each while a game compiled. A stand-in task on the same busy PC started in 60.9 s at priority 7 and 0.7 s at 5. Setup and the Agent's own
@@ -116,7 +116,12 @@ whole process with exactly `0x80000003` ("GPU process isn't usable"). `disableHa
   stopped, also from a packed `app.asar`. `agent-guardian-smoke` and `agent-connectivity-fixes-smoke` fail on the old code.
 - Not checked yet: the signed app with the elevated task, and an update over RC3.
 
-**Next gate:** the owner allows an RC4 with the Agent fixes, accepts it in use and authorizes publication. Pushing the tag `v2.1-build222` publishes a prerelease, so it comes after acceptance.
+**RC4 (2026-12-24, owner: "Push and build").** Commit `ca6d606d`, run 51702416803: `rc:validate` 463/463, Windows and Linux built, publishing skipped. Signatures,
+checksums and manifests are valid and the packaged source equals the commit. The signed app, run as a separate Agent in test mode with its own data folder and port:
+no GPU helper, stops when asked, and the guardian outlives a crash without touching the installed app's task. Setup SHA-256:
+`d6065bb660624db256610106c94be767d9e03082d3fb09a37b58d9e4d917dd89`.
+
+**Next gate:** the owner allows the RC4 install, accepts it in use and authorizes publication. Pushing the tag `v2.1-build222` publishes a prerelease, so it comes after acceptance.
 ---
 
 # Build 221: Ollama and AI hosting
